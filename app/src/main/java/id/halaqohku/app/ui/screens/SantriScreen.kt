@@ -1,10 +1,12 @@
 package id.halaqohku.app.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,7 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -24,9 +27,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -34,23 +39,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.ui.components.InitialsBadge
+import id.halaqohku.app.ui.theme.tonalTextFieldColors
 import id.halaqohku.app.ui.viewmodel.SantriUiState
 import id.halaqohku.app.util.QuranPages
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SantriScreen(
     uiState: SantriUiState,
@@ -65,11 +72,20 @@ fun SantriScreen(
     onDeleteSantriPermanently: (SantriEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val listState = rememberLazyListState()
+    val isScrolled by remember { derivedStateOf { listState.canScrollBackward } }
+    val topBarBg by animateColorAsState(
+        targetValue = if (isScrolled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "santriTopBarBg"
+    )
+
     var editingSantri by remember { mutableStateOf<SantriEntity?>(null) }
-    var deletingSantri by remember { mutableStateOf<SantriEntity?>(null) }
+    var archivingSantri by remember { mutableStateOf<SantriEntity?>(null) }
+    var permDeleteSantri by remember { mutableStateOf<SantriEntity?>(null) }
 
     val listItemColors = ListItemDefaults.segmentedColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     )
 
     Column(
@@ -77,40 +93,54 @@ fun SantriScreen(
             .fillMaxSize()
             .imePadding()
     ) {
-        // Clean borderless sub-screen top bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
+        TopAppBar(
+            windowInsets = WindowInsets(0),
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = topBarBg,
+                scrolledContainerColor = topBarBg
+            ),
+            navigationIcon = {
+                IconButton(
+                    onClick = onBack,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
+                }
+            },
+            title = {
+                Column {
+                    Text(
+                        text = "Anggota Halaqoh",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${uiState.totalCount} santri aktif",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            actions = {
+                IconButton(
+                    onClick = onOpenAddDialog,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        Icons.Rounded.PersonAdd,
+                        contentDescription = "Tambah santri",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Anggota Halaqoh",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${uiState.totalCount} santri aktif",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onOpenAddDialog) {
-                Icon(
-                    Icons.Rounded.PersonAdd,
-                    contentDescription = "Tambah santri",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
+        )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
         ) {
             item(key = "search") {
@@ -119,7 +149,7 @@ fun SantriScreen(
                     onValueChange = onQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                        .padding(bottom = 12.dp),
                     placeholder = { Text("Cari nama santri atau target juz...") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
@@ -129,14 +159,11 @@ fun SantriScreen(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
+                    colors = tonalTextFieldColors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                 )
             }
@@ -145,8 +172,8 @@ fun SantriScreen(
                 item(key = "empty") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Column(
                             modifier = Modifier.padding(28.dp),
@@ -156,7 +183,7 @@ fun SantriScreen(
                                 text = if (uiState.query.isBlank()) "Belum ada santri" else "Tidak ditemukan",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = if (uiState.query.isBlank()) {
                                     "Ketuk ikon tambah di kanan atas untuk menambah anggota."
@@ -191,29 +218,31 @@ fun SantriScreen(
                         ),
                         colors = listItemColors,
                         leadingContent = { InitialsBadge(name = item.santri.name) },
-                        supportingContent = { Text(meta) },
+                        supportingContent = { Text(meta, style = MaterialTheme.typography.bodySmall) },
                         trailingContent = {
                             Row {
                                 IconButton(
                                     onClick = { editingSantri = item.santri },
+                                    shapes = IconButtonDefaults.shapes(),
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(
                                         Icons.Rounded.Edit,
                                         contentDescription = "Edit ${item.santri.name}",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 IconButton(
-                                    onClick = { deletingSantri = item.santri },
+                                    onClick = { archivingSantri = item.santri },
+                                    shapes = IconButtonDefaults.shapes(),
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(
                                         Icons.Rounded.DeleteOutline,
                                         contentDescription = "Arsipkan atau hapus ${item.santri.name}",
                                         tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -258,19 +287,35 @@ fun SantriScreen(
         )
     }
 
-    deletingSantri?.let { santri ->
+    // Clean 2-button archive dialog; permanent delete is isolated in a separate confirmation step
+    archivingSantri?.let { santri ->
         AlertDialog(
-            onDismissRequest = { deletingSantri = null },
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Nonaktifkan ${santri.name}?") },
+            onDismissRequest = { archivingSantri = null },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Arsipkan ${santri.name}?") },
             text = {
-                Text("Disarankan Arsipkan agar riwayat absensi dan setoran tetap aman di ekspor CSV. Hapus permanen akan memusnahkan seluruh riwayatnya.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Santri akan disembunyikan dari daftar aktif, sementara seluruh riwayat absensi & setoran tetap aman di ekspor CSV.")
+                    TextButton(
+                        onClick = {
+                            archivingSantri = null
+                            permDeleteSantri = santri
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Hapus permanen beserta riwayat…",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         onArchiveSantri(santri)
-                        deletingSantri = null
+                        archivingSantri = null
                     },
                     shapes = ButtonDefaults.shapes()
                 ) {
@@ -278,18 +323,39 @@ fun SantriScreen(
                 }
             },
             dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            onDeleteSantriPermanently(santri)
-                            deletingSantri = null
-                        }
-                    ) {
-                        Text("Hapus Permanen", color = MaterialTheme.colorScheme.error)
-                    }
-                    TextButton(onClick = { deletingSantri = null }) {
-                        Text("Batal")
-                    }
+                TextButton(onClick = { archivingSantri = null }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
+    permDeleteSantri?.let { santri ->
+        AlertDialog(
+            onDismissRequest = { permDeleteSantri = null },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Hapus permanen ${santri.name}?") },
+            text = {
+                Text("Tindakan ini tidak dapat dibatalkan. Semua data absensi dan setoran milik ${santri.name} akan musnah selamanya.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSantriPermanently(santri)
+                        permDeleteSantri = null
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Hapus Permanen")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { permDeleteSantri = null }) {
+                    Text("Batal")
                 }
             }
         )
@@ -311,25 +377,19 @@ fun SantriFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Nama Santri") },
                     placeholder = { Text("Contoh: Ahmad Fauzan") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
-                    )
+                    colors = tonalTextFieldColors()
                 )
                 TextField(
                     value = note,
@@ -337,15 +397,9 @@ fun SantriFormDialog(
                     label = { Text("Target / Keterangan (opsional)") },
                     placeholder = { Text("Contoh: Juz 30") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
-                    )
+                    colors = tonalTextFieldColors()
                 )
             }
         },
