@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 val ForestPrimary = Color(0xFF1B4332)
 
 // Light Theme — Distinct warm limestone/mushaf tonal ladder (no borders needed!)
+// surfaceContainerLow = #FFFFFF floats cleanly above #EAE7DF canvas
 val LightPrimary = Color(0xFF1B4332)
 val LightOnPrimary = Color(0xFFFFFFFF)
 val LightPrimaryContainer = Color(0xFFD8E0D5) // Calm sage-linen
@@ -13,7 +14,7 @@ val LightOnPrimaryContainer = Color(0xFF122B20)
 
 val LightSecondary = Color(0xFF4C5E50) // Muted moss/olive green
 val LightOnSecondary = Color(0xFFFFFFFF)
-val LightSecondaryContainer = Color(0xFFE3E5DC) // Warm olive linen
+val LightSecondaryContainer = Color(0xFFE0E3D8) // Warm olive linen
 val LightOnSecondaryContainer = Color(0xFF1E2920)
 
 val LightTertiary = Color(0xFF8A6A2F) // Antique brass/gold
@@ -26,22 +27,22 @@ val LightOnError = Color(0xFFFFFFFF)
 val LightErrorContainer = Color(0xFFF1DCD7)
 val LightOnErrorContainer = Color(0xFF41120F)
 
-val LightBackground = Color(0xFFEFEDE6) // Warm canvas so white cards float cleanly
+val LightBackground = Color(0xFFEAE7DF) // Warm canvas so white surfaceContainerLow cards float cleanly
 val LightOnBackground = Color(0xFF1C1F1C)
-val LightSurface = Color(0xFFEFEDE6)
+val LightSurface = Color(0xFFEAE7DF)
 val LightOnSurface = Color(0xFF1C1F1C)
-val LightSurfaceVariant = Color(0xFFE1DFD6)
-val LightOnSurfaceVariant = Color(0xFF4E524C)
-val LightOutline = Color(0xFF7B7F78)
-val LightOutlineVariant = Color(0xFFCFCDB8)
+val LightSurfaceVariant = Color(0xFFDDDAD0)
+val LightOnSurfaceVariant = Color(0xFF4B4F49)
+val LightOutline = Color(0xFF777B74)
+val LightOutlineVariant = Color(0xFFCBC8BD)
 
 val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
-val LightSurfaceContainerLow = Color(0xFFF6F4EE)
-val LightSurfaceContainer = Color(0xFFECE9E1)
-val LightSurfaceContainerHigh = Color(0xFFE4E1D7)
-val LightSurfaceContainerHighest = Color(0xFFDBD8CE)
+val LightSurfaceContainerLow = Color(0xFFFFFFFF) // Elevated floating card tone across Light & Dark
+val LightSurfaceContainer = Color(0xFFF2F0E9)    // Navigation bar / calm container
+val LightSurfaceContainerHigh = Color(0xFFE0DDD3) // Scrolled TopAppBar / inputs / wells
+val LightSurfaceContainerHighest = Color(0xFFD5D1C5) // Focused inputs / highest tone
 
-// Dark Theme — Clear warm charcoal-forest tonal steps (no flat black wireframe!)
+// Dark Theme — Clear warm charcoal-forest tonal steps (surfaceContainerLow lifts above canvas!)
 val DarkPrimary = Color(0xFFA9C2AE)
 val DarkOnPrimary = Color(0xFF152B1F)
 val DarkPrimaryContainer = Color(0xFF234031)
@@ -72,24 +73,24 @@ val DarkOutline = Color(0xFF81867E)
 val DarkOutlineVariant = Color(0xFF2F3530)
 
 val DarkSurfaceContainerLowest = Color(0xFF0C0F0D)
-val DarkSurfaceContainerLow = Color(0xFF181D19)
-val DarkSurfaceContainer = Color(0xFF1F2520)
-val DarkSurfaceContainerHigh = Color(0xFF272F28)
-val DarkSurfaceContainerHighest = Color(0xFF313A32)
+val DarkSurfaceContainerLow = Color(0xFF191F1A)     // Lifts cleanly above #101411 canvas
+val DarkSurfaceContainer = Color(0xFF202721)        // Navigation bar & scrolled TopAppBar
+val DarkSurfaceContainerHigh = Color(0xFF28312A)    // Input wells & chips
+val DarkSurfaceContainerHighest = Color(0xFF343F36) // Raised stepper buttons & focused inputs
 
-// Muted, earthy semantic attendance colors (H / S / I / A)
+// Muted, earthy semantic attendance colors (H / S / I / A) — all >= 5.5:1 strong contrast
 data class AttendanceColors(
     val container: Color,
     val content: Color
 )
 
 val HadirLight = AttendanceColors(container = Color(0xFF1B4332), content = Color(0xFFFFFFFF))
-val SakitLight = AttendanceColors(container = Color(0xFF9B6A14), content = Color(0xFFFFFFFF))
+val SakitLight = AttendanceColors(container = Color(0xFF8C5E0F), content = Color(0xFFFFFFFF)) // Deepened for comfortable >= 5.6:1 contrast
 val IzinLight = AttendanceColors(container = Color(0xFF385A73), content = Color(0xFFFFFFFF))
 val AlphaLight = AttendanceColors(container = Color(0xFF8C322D), content = Color(0xFFFFFFFF))
 
 val HadirSoftLight = AttendanceColors(container = Color(0xFFE2E7DF), content = Color(0xFF183628))
-val SakitSoftLight = AttendanceColors(container = Color(0xFFF2E6CA), content = Color(0xFF634308))
+val SakitSoftLight = AttendanceColors(container = Color(0xFFF2E6CA), content = Color(0xFF5C3E06))
 val IzinSoftLight = AttendanceColors(container = Color(0xFFDDE5EC), content = Color(0xFF203B4F))
 val AlphaSoftLight = AttendanceColors(container = Color(0xFFF0DDD8), content = Color(0xFF611F1B))
 

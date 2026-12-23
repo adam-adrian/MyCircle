@@ -4,13 +4,17 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import id.halaqohku.app.data.db.AttendanceStatus
 
@@ -78,11 +82,11 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerHighest = DarkSurfaceContainerHighest
 )
 
-// M3 Expressive contrasting shape scale (not uniformly boxy, not uniformly pill-shaped)
+// M3 Expressive concentric shape scale (outer 20dp -> inner well 12dp -> inner button 8dp)
 private val HalaqohShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
@@ -90,6 +94,13 @@ private val HalaqohShapes = Shapes(
 data class SemanticPalette(
     val isDark: Boolean
 ) {
+    /** Raised button surface inside a surfaceContainerHigh well (never sinks black in Dark Mode). */
+    val stepperButtonContainer: Color
+        get() = if (isDark) DarkSurfaceContainerHighest else LightSurfaceContainerLowest
+
+    val stepperButtonContent: Color
+        get() = if (isDark) DarkOnSurface else LightOnSurface
+
     fun strong(status: AttendanceStatus): AttendanceColors = when (status) {
         AttendanceStatus.H -> if (isDark) HadirDark else HadirLight
         AttendanceStatus.S -> if (isDark) SakitDark else SakitLight
@@ -106,6 +117,21 @@ data class SemanticPalette(
 }
 
 val LocalSemanticPalette = staticCompositionLocalOf { SemanticPalette(isDark = false) }
+
+/**
+ * Shared borderless tonal TextField colors with subtle container shift on focus (no wireframe borders).
+ */
+@Composable
+fun tonalTextFieldColors(
+    unfocusedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    focusedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest
+): TextFieldColors = TextFieldDefaults.colors(
+    focusedContainerColor = focusedContainerColor,
+    unfocusedContainerColor = unfocusedContainerColor,
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    disabledIndicatorColor = Color.Transparent
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
