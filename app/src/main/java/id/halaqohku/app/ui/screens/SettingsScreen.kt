@@ -1,0 +1,553 @@
+package id.halaqohku.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import id.halaqohku.app.BuildConfig
+import id.halaqohku.app.data.AppSettings
+import id.halaqohku.app.data.ThemeMode
+import id.halaqohku.app.ui.components.ExportRangeConnectedButtonGroup
+import id.halaqohku.app.ui.components.ThemeModeConnectedButtonGroup
+import id.halaqohku.app.ui.viewmodel.ExportKind
+import id.halaqohku.app.ui.viewmodel.ExportRange
+import id.halaqohku.app.ui.viewmodel.ExportUiState
+import id.halaqohku.app.util.DateUtils
+
+private data class SettingsItemSpec(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String? = null,
+    val isDestructive: Boolean = false,
+    val showChevron: Boolean = false,
+    val trailingIcon: ImageVector? = null,
+    val onClick: (() -> Unit)? = null
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SettingsScreen(
+    santriCount: Int,
+    activeDateIso: String,
+    appSettings: AppSettings,
+    exportState: ExportUiState,
+    onBack: () -> Unit,
+    onOpenManageSantri: () -> Unit,
+    onOpenAddSantri: () -> Unit,
+    onRenameSession: (session: Int, name: String) -> Unit,
+    onSelectExportRange: (ExportRange) -> Unit,
+    onSaveCsv: (ExportKind) -> Unit,
+    onShareCsv: (ExportKind) -> Unit,
+    onCopyWaLog: () -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit,
+    onClearAllRecords: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showClearDialog by rememberSaveable { mutableStateOf(false) }
+    var renamingSession by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    val activePeriodDesc = when (exportState.range) {
+        ExportRange.HARI -> "Tanggal: ${DateUtils.formatShortDate(activeDateIso)}"
+        ExportRange.BULAN -> "Bulan: ${DateUtils.formatMonthLabel(activeDateIso)}"
+        ExportRange.SEMUA -> "Seluruh riwayat"
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // Sub-screen header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
+            }
+            Text(
+                text = "Pengaturan",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Section 1: Anggota Halaqoh
+            item(key = "section_santri") {
+                SegmentedSettingsSection(
+                    title = "Anggota Halaqoh",
+                    items = listOf(
+                        SettingsItemSpec(
+                            icon = Icons.Rounded.Groups,
+                            title = "Kelola Anggota",
+                            subtitle = "$santriCount santri aktif · edit, arsipkan, atau hapus",
+                            showChevron = true,
+                            onClick = onOpenManageSantri
+                        ),
+                        SettingsItemSpec(
+                            icon = Icons.Rounded.PersonAdd,
+                            title = "Tambah Santri Baru",
+                            subtitle = "Masukkan nama dan target juz opsional",
+                            onClick = onOpenAddSantri
+                        )
+                    )
+                )
+            }
+
+            // Section 2: Nama Sesi Absen
+            item(key = "section_sessions") {
+                SegmentedSettingsSection(
+                    title = "Nama Sesi Absen",
+                    items = listOf(
+                        SettingsItemSpec(
+                            icon = Icons.Rounded.Schedule,
+                            title = "Sesi 1",
+                            subtitle = appSettings.session1Name,
+                            trailingIcon = Icons.Rounded.Edit,
+                            onClick = { renamingSession = 1 }
+                        ),
+                        SettingsItemSpec(
+                            icon = Icons.Rounded.Schedule,
+                            title = "Sesi 2",
+                            subtitle = appSettings.session2Name,
+                            trailingIcon = Icons.Rounded.Edit,
+                            onClick = { renamingSession = 2 }
+                        )
+                    )
+                )
+            }
+
+            // Section 3: Ekspor CSV (2 file terpisah)
+            item(key = "section_export") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Ekspor & Laporan",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Text(
+                                text = "Periode Ekspor",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ExportRangeConnectedButtonGroup(
+                                selectedRange = exportState.range,
+                                onSelectRange = onSelectExportRange,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "$activePeriodDesc · ${exportState.absensiCount} absensi · ${exportState.setoranCount} setoran",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    CsvExportRowCard(
+                        title = "CSV Absensi",
+                        subtitle = exportState.fileName(ExportKind.ABSENSI, activeDateIso),
+                        onSave = { onSaveCsv(ExportKind.ABSENSI) },
+                        onShare = { onShareCsv(ExportKind.ABSENSI) }
+                    )
+                    CsvExportRowCard(
+                        title = "CSV Setoran",
+                        subtitle = exportState.fileName(ExportKind.SETORAN, activeDateIso),
+                        onSave = { onSaveCsv(ExportKind.SETORAN) },
+                        onShare = { onShareCsv(ExportKind.SETORAN) }
+                    )
+
+                    SegmentedSettingsGroup(
+                        items = listOf(
+                            SettingsItemSpec(
+                                icon = Icons.Rounded.ContentCopy,
+                                title = "Salin Log WA Ziyadah",
+                                subtitle = "Format {notasi} {nama} · ${DateUtils.formatShortDate(activeDateIso)}",
+                                onClick = onCopyWaLog
+                            )
+                        )
+                    )
+                }
+            }
+
+            // Section 4: Tampilan
+            item(key = "section_appearance") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Tampilan",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Text(
+                                text = "Mode Warna · Deep Forest Green",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ThemeModeConnectedButtonGroup(
+                                selectedMode = appSettings.themeMode,
+                                onSelectMode = onSelectThemeMode,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Section 5: Data & Tentang
+            item(key = "section_data") {
+                SegmentedSettingsSection(
+                    title = "Data",
+                    items = listOf(
+                        SettingsItemSpec(
+                            icon = Icons.Rounded.DeleteSweep,
+                            title = "Bersihkan Riwayat Catatan",
+                            subtitle = "Hapus semua absensi & setoran (nama santri tetap aman)",
+                            isDestructive = true,
+                            onClick = { showClearDialog = true }
+                        )
+                    )
+                )
+            }
+
+            item(key = "section_about") {
+                SegmentedSettingsSection(
+                    title = "Tentang",
+                    items = listOf(
+                        SettingsItemSpec(
+                            icon = Icons.Rounded.Info,
+                            title = "HalaqohKu",
+                            subtitle = "Versi ${BuildConfig.VERSION_NAME} · Input Workflow Edition",
+                            onClick = null
+                        )
+                    )
+                )
+            }
+        }
+    }
+
+    renamingSession?.let { session ->
+        RenameSessionDialog(
+            sessionNumber = session,
+            initialName = appSettings.nameForSession(session),
+            onDismiss = { renamingSession = null },
+            onConfirm = { name ->
+                onRenameSession(session, name)
+                renamingSession = null
+            }
+        )
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Bersihkan semua riwayat?") },
+            text = {
+                Text("Daftar nama santri akan tetap disimpan, tetapi semua catatan kehadiran dan setoran akan dihapus. Pastikan sudah ekspor CSV terlebih dahulu bila perlu.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onClearAllRecords()
+                        showClearDialog = false
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Bersihkan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CsvExportRowCard(
+    title: String,
+    subtitle: String,
+    onSave: () -> Unit,
+    onShare: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = onSave) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Simpan $title",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onShare) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Bagikan $title",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RenameSessionDialog(
+    sessionNumber: Int,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        title = { Text("Ubah Nama Sesi $sessionNumber", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            TextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = { Text(if (sessionNumber == 1) "Contoh: Subuh" else "Contoh: Ashar") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent
+                )
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name) },
+                enabled = name.trim().isNotEmpty(),
+                shapes = ButtonDefaults.shapes()
+            ) {
+                Text("Simpan")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+    )
+}
+
+@Composable
+private fun SegmentedSettingsSection(
+    title: String,
+    items: List<SettingsItemSpec>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp)
+        )
+        SegmentedSettingsGroup(items = items)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SegmentedSettingsGroup(items: List<SettingsItemSpec>) {
+    val colors = ListItemDefaults.segmentedColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        items.forEachIndexed { index, spec ->
+            val iconTint: Color = if (spec.isDestructive) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+            val titleColor: Color = if (spec.isDestructive) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+            val shapes = ListItemDefaults.segmentedShapes(index = index, count = items.size)
+
+            val clickAction = spec.onClick
+            if (clickAction != null) {
+                SegmentedListItem(
+                    selected = false,
+                    onClick = clickAction,
+                    shapes = shapes,
+                    colors = colors,
+                    leadingContent = {
+                        Icon(
+                            imageVector = spec.icon,
+                            contentDescription = null,
+                            tint = iconTint
+                        )
+                    },
+                    supportingContent = spec.subtitle?.let { sub ->
+                        { Text(sub) }
+                    },
+                    trailingContent = when {
+                        spec.trailingIcon != null -> {
+                            {
+                                Icon(
+                                    imageVector = spec.trailingIcon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        spec.showChevron -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        else -> null
+                    },
+                    content = {
+                        Text(
+                            text = spec.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = titleColor
+                        )
+                    }
+                )
+            } else {
+                Surface(
+                    shape = shapes.shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Icon(
+                                imageVector = spec.icon,
+                                contentDescription = null,
+                                tint = iconTint
+                            )
+                        },
+                        supportingContent = spec.subtitle?.let { sub ->
+                            { Text(sub) }
+                        },
+                        headlineContent = {
+                            Text(
+                                text = spec.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = titleColor
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

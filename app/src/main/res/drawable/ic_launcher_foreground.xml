@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rub-el-Hizb (8-point Islamic geometric star) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F0D58C"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M36,36 L72,36 L72,72 L36,72 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F0D58C"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M54,28.5 L79.5,54 L54,79.5 L28.5,54 Z" />
+    <!-- Open mushaf glyph in center -->
+    <path
+        android:fillColor="#F0D58C"
+        android:pathData="M54,59 C50.5,56.5 46,56 42.5,57 L42.5,47.5 C46,46.5 50.5,47 54,49.5 C57.5,47 62,46.5 65.5,47.5 L65.5,57 C62,56 57.5,56.5 54,59 Z" />
+    <path
+        android:fillColor="#1B4332"
+        android:pathData="M53,50 L55,50 L55,58.5 L53,58.5 Z" />
+</vector>
