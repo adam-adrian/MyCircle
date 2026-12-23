@@ -1,5 +1,7 @@
 package id.halaqohku.app.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,12 +13,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,12 +42,17 @@ import id.halaqohku.app.ui.components.SessionConnectedButtonGroup
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.HalaqohUiState
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalFoundationApi::class
+)
 @Composable
 fun AbsenScreen(
     uiState: HalaqohUiState,
     onSelectSession: (Int) -> Unit,
     onToggleAttendance: (santriId: Long, status: AttendanceStatus) -> Unit,
+    onOpenSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -52,13 +66,13 @@ fun AbsenScreen(
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
     ) {
         item(key = "header") {
-            Column(modifier = Modifier.padding(bottom = 10.dp)) {
+            Column(modifier = Modifier.padding(bottom = 8.dp)) {
                 Text(
                     text = "Absen",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Mulai kosong tiap sesi · tap ulang untuk mengosongkan",
                     style = MaterialTheme.typography.bodyMedium,
@@ -67,38 +81,40 @@ fun AbsenScreen(
             }
         }
 
-        item(key = "session_switcher") {
-            SessionConnectedButtonGroup(
-                session1Name = uiState.settings.session1Name,
-                session2Name = uiState.settings.session2Name,
-                selectedSession = uiState.selectedSession,
-                onSelectSession = onSelectSession,
+        stickyHeader(key = "sticky_session_controls") {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-            )
-        }
-
-        item(key = "summary_bar") {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(top = 4.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                SessionConnectedButtonGroup(
+                    session1Name = uiState.settings.session1Name,
+                    session2Name = uiState.settings.session2Name,
+                    selectedSession = uiState.selectedSession,
+                    onSelectSession = onSelectSession,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    SummaryToken("H", counts.hadir, semantics.soft(AttendanceStatus.H).content)
-                    SummaryToken("S", counts.sakit, semantics.soft(AttendanceStatus.S).content)
-                    SummaryToken("I", counts.izin, semantics.soft(AttendanceStatus.I).content)
-                    SummaryToken("A", counts.alpha, semantics.soft(AttendanceStatus.A).content)
-                    SummaryToken("Belum", counts.unmarked, MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SummaryToken("H", counts.hadir, semantics.soft(AttendanceStatus.H).content)
+                        SummaryToken("S", counts.sakit, semantics.soft(AttendanceStatus.S).content)
+                        SummaryToken("I", counts.izin, semantics.soft(AttendanceStatus.I).content)
+                        SummaryToken("A", counts.alpha, semantics.soft(AttendanceStatus.A).content)
+                        SummaryToken("Belum", counts.unmarked, MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -107,23 +123,43 @@ fun AbsenScreen(
             item(key = "empty") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Belum ada santri",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Tambahkan anggota lewat menu Pengaturan.",
+                            text = "Tambahkan anggota halaqoh lewat menu Pengaturan.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        FilledTonalButton(
+                            onClick = onOpenSettings,
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Buka Pengaturan")
+                        }
                     }
                 }
             }
@@ -139,13 +175,13 @@ fun AbsenScreen(
                 )
                 Surface(
                     shape = shapes.shape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -183,12 +219,12 @@ private fun SummaryToken(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodySmall,
             color = color
         )
         Text(
             text = count.toString(),
-            style = MaterialTheme.typography.labelMedium.copy(
+            style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum"
             ),

@@ -8,24 +8,25 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,7 +35,6 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,86 +55,92 @@ import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.ExportRange
 import id.halaqohku.app.util.DateUtils
 
+/**
+ * Shared TopAppBar outside the HorizontalPager.
+ * Follows Google M3 App Bar & Button Group guidelines:
+ * - Plain IconButtons for non-toggle navigation (<, >, Settings) — 48dp targets
+ * - Single tonal FilledTonalButton for the center date picker trigger
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HalaqohDateTopAppBar(
     dateIso: String,
+    isScrolled: Boolean,
     onPrevDay: () -> Unit,
     onNextDay: () -> Unit,
     onOpenDatePicker: () -> Unit,
     onOpenSettings: () -> Unit,
-    scrollBehavior: TopAppBarScrollBehavior? = null,
     modifier: Modifier = Modifier
 ) {
     val isToday = dateIso == DateUtils.todayIso()
     val displayDate = DateUtils.formatDisplayDate(dateIso)
 
+    val barContainerColor by animateColorAsState(
+        targetValue = if (isScrolled) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "topBarContainer"
+    )
+
     TopAppBar(
         modifier = modifier,
-        scrollBehavior = scrollBehavior,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = barContainerColor,
+            scrolledContainerColor = barContainerColor,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             actionIconContentColor = MaterialTheme.colorScheme.onSurface
         ),
         title = {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ToggleButton(
-                    checked = false,
-                    onCheckedChange = { onPrevDay() },
-                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                    colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier
-                        .size(width = 40.dp, height = 40.dp)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Hari sebelumnya"
-                        }
+                IconButton(
+                    onClick = onPrevDay,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronLeft,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = "Hari sebelumnya",
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 
-                ToggleButton(
-                    checked = !isToday,
-                    onCheckedChange = { onOpenDatePicker() },
-                    shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
-                    colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                FilledTonalButton(
+                    onClick = onOpenDatePicker,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (isToday) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (isToday) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
                     ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .widthIn(min = 128.dp)
                         .heightIn(min = 40.dp)
+                        .minimumInteractiveComponentSize()
                         .semantics {
-                            role = Role.Button
                             contentDescription = "Pilih tanggal, saat ini $displayDate"
                         }
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CalendarToday,
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = displayDate,
                         style = MaterialTheme.typography.labelLarge.copy(
@@ -147,46 +152,29 @@ fun HalaqohDateTopAppBar(
                     )
                 }
 
-                ToggleButton(
-                    checked = false,
-                    onCheckedChange = { onNextDay() },
-                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                    colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier
-                        .size(width = 40.dp, height = 40.dp)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Hari berikutnya"
-                        }
+                IconButton(
+                    onClick = onNextDay,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = "Hari berikutnya",
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
         },
         actions = {
-            FilledTonalIconButton(
+            IconButton(
                 onClick = onOpenSettings,
                 shapes = IconButtonDefaults.shapes(),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .minimumInteractiveComponentSize()
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = "Pengaturan",
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
@@ -214,7 +202,7 @@ fun SessionConnectedButtonGroup(
                 onCheckedChange = { if (it) onSelectSession(session) },
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 48.dp)
                     .semantics { role = Role.RadioButton },
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -226,7 +214,7 @@ fun SessionConnectedButtonGroup(
                     checkedContainerColor = MaterialTheme.colorScheme.primary,
                     checkedContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = label,
@@ -241,6 +229,11 @@ fun SessionConnectedButtonGroup(
     }
 }
 
+/**
+ * Compact H/S/I/A toggle group for dense attendance rows.
+ * Unselected buttons stay visually calm (onSurfaceVariant) so marked states pop instantly.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AttendanceCompactButtons(
     santriName: String,
@@ -249,6 +242,7 @@ fun AttendanceCompactButtons(
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalSemanticPalette.current
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
 
     Row(
         modifier = modifier,
@@ -258,43 +252,43 @@ fun AttendanceCompactButtons(
         AttendanceStatus.entries.forEach { status ->
             val isSelected = selectedStatus == status
             val strong = semantics.strong(status)
-            val soft = semantics.soft(status)
 
             val bg by animateColorAsState(
                 targetValue = if (isSelected) strong.container else MaterialTheme.colorScheme.surfaceContainerHigh,
+                animationSpec = effectsSpec,
                 label = "attBg_${status.code}"
             )
             val fg by animateColorAsState(
-                targetValue = if (isSelected) strong.content else soft.content,
+                targetValue = if (isSelected) strong.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = effectsSpec,
                 label = "attFg_${status.code}"
             )
 
-            Surface(
-                onClick = { onToggleStatus(status) },
-                shape = RoundedCornerShape(10.dp),
-                color = bg,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .widthIn(min = 38.dp)
-                    .heightIn(min = 40.dp)
+                    .widthIn(min = 40.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(bg)
+                    .toggleable(
+                        value = isSelected,
+                        role = Role.Checkbox,
+                        onValueChange = { onToggleStatus(status) }
+                    )
                     .semantics {
-                        role = Role.RadioButton
-                        selected = isSelected
                         contentDescription = "$santriName: ${status.label} (${status.code})"
                     }
+                    .padding(horizontal = 8.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = status.code,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = fg,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = status.code,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = fg,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -320,7 +314,7 @@ fun <T> SegmentedConnectedButtonGroup(
                 onCheckedChange = { if (it) onSelect(option) },
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = 48.dp)
                     .semantics { role = Role.RadioButton },
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -333,11 +327,11 @@ fun <T> SegmentedConnectedButtonGroup(
                     checkedContainerColor = MaterialTheme.colorScheme.primary,
                     checkedContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = labelOf(option),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

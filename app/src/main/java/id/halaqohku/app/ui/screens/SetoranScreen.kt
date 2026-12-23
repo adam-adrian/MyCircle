@@ -9,12 +9,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -23,6 +30,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,11 +45,12 @@ import id.halaqohku.app.util.QuranPages
 fun SetoranScreen(
     uiState: HalaqohUiState,
     onEditEntry: (SetoranEntryEntity) -> Unit,
+    onNewInput: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val itemColors = ListItemDefaults.segmentedColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     )
 
     LazyColumn(
@@ -50,13 +60,13 @@ fun SetoranScreen(
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
     ) {
         item(key = "header") {
-            Column(modifier = Modifier.padding(bottom = 10.dp)) {
+            Column(modifier = Modifier.padding(bottom = 12.dp)) {
                 Text(
                     text = "Setoran",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "${uiState.setoranRows.size} entri pada tanggal ini · ketuk baris untuk edit",
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
@@ -69,13 +79,20 @@ fun SetoranScreen(
             item(key = "empty") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Belum ada setoran",
                             style = MaterialTheme.typography.titleMedium,
@@ -83,10 +100,23 @@ fun SetoranScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Ketuk + Input untuk menambahkan entri baru.",
+                            text = "Catat ziyadah, murojaah, atau wirid santri pada tanggal ini.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        FilledTonalButton(
+                            onClick = onNewInput,
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Input Setoran")
+                        }
                     }
                 }
             }
@@ -106,6 +136,12 @@ fun SetoranScreen(
                         count = uiState.setoranRows.size
                     ),
                     colors = itemColors,
+                    modifier = Modifier.semantics {
+                        onClick(label = "Edit setoran ${row.santriName}") {
+                            onEditEntry(entry)
+                            true
+                        }
+                    },
                     leadingContent = {
                         InitialsBadge(name = row.santriName, highlighted = true)
                     },
@@ -124,7 +160,7 @@ fun SetoranScreen(
                             if (entry.note.isNotBlank()) {
                                 Text(
                                     text = entry.note,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -148,7 +184,7 @@ fun SetoranScreen(
                             )
                             Text(
                                 text = entry.timeLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                style = MaterialTheme.typography.bodySmall.copy(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

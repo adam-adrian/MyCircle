@@ -9,8 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -25,12 +23,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.DatePicker
@@ -48,20 +48,21 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -81,9 +82,21 @@ import id.halaqohku.app.ui.viewmodel.SantriViewModel
 import id.halaqohku.app.util.DateUtils
 import kotlinx.coroutines.launch
 
-enum class InputTab(val label: String, val icon: ImageVector) {
-    SETORAN("Setoran", Icons.AutoMirrored.Rounded.MenuBook),
-    ABSEN("Absen", Icons.Rounded.CheckCircle)
+enum class InputTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    SETORAN(
+        label = "Setoran",
+        selectedIcon = Icons.AutoMirrored.Rounded.MenuBook,
+        unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook
+    ),
+    ABSEN(
+        label = "Absen",
+        selectedIcon = Icons.Rounded.CheckCircle,
+        unselectedIcon = Icons.Outlined.CheckCircle
+    )
 }
 
 private enum class SubScreen { NONE, SETTINGS, MANAGE_SANTRI }
@@ -109,38 +122,31 @@ fun MainScaffold(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { InputTab.entries.size })
     val setoranListState = rememberLazyListState()
     val absenListState = rememberLazyListState()
-    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    val isTopBarScrolled by remember {
+        derivedStateOf {
+            if (pagerState.currentPage == InputTab.SETORAN.ordinal) {
+                setoranListState.canScrollBackward
+            } else {
+                absenListState.canScrollBackward
+            }
+        }
+    }
 
     var subScreen by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     var showAddSantriDialog by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
-    // Keep export period anchored to active date
     LaunchedEffect(halaqohState.selectedDateIso) {
         exportVm.syncActiveDate(halaqohState.selectedDateIso)
     }
 
-    // Reset pinned TopAppBar scrolled tint when switching between tabs based on active list scroll state
-    LaunchedEffect(pagerState.currentPage) {
-        val activeListState = if (pagerState.currentPage == InputTab.SETORAN.ordinal) {
-            setoranListState
-        } else {
-            absenListState
-        }
-        topBarScrollBehavior.state.contentOffset = if (activeListState.canScrollBackward) {
-            -1000f
-        } else {
-            0f
-        }
-    }
-
-    // Back navigation priority: Editor first, then Manage Santri, then Settings
     val isEditorOpen = editorState != null
-    BackHandler(enabled = isEditorOpen || subScreen != SubScreen.NONE) {
-        when {
-            isEditorOpen -> halaqohVm.closeEditor()
-            subScreen == SubScreen.MANAGE_SANTRI -> subScreen = SubScreen.SETTINGS
-            subScreen == SubScreen.SETTINGS -> subScreen = SubScreen.NONE
+    BackHandler(enabled = subScreen != SubScreen.NONE && !isEditorOpen) {
+        when (subScreen) {
+            SubScreen.MANAGE_SANTRI -> subScreen = SubScreen.SETTINGS
+            SubScreen.SETTINGS -> subScreen = SubScreen.NONE
+            SubScreen.NONE -> Unit
         }
     }
 
@@ -194,39 +200,38 @@ fun MainScaffold(
 
     val isMainShellVisible = !isEditorOpen && subScreen == SubScreen.NONE
     val showSetoranFab = isMainShellVisible && pagerState.currentPage == InputTab.SETORAN.ordinal
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val fastSpatialFloat = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(
-                if (isMainShellVisible) Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection)
-                else Modifier
-            ),
+        modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             if (isMainShellVisible) {
                 HalaqohDateTopAppBar(
                     dateIso = halaqohState.selectedDateIso,
+                    isScrolled = isTopBarScrolled,
                     onPrevDay = { halaqohVm.shiftDate(-1) },
                     onNextDay = { halaqohVm.shiftDate(1) },
                     onOpenDatePicker = { showDatePicker = true },
-                    onOpenSettings = { subScreen = SubScreen.SETTINGS },
-                    scrollBehavior = topBarScrollBehavior
+                    onOpenSettings = { subScreen = SubScreen.SETTINGS }
                 )
             }
         },
         floatingActionButton = {
             AnimatedVisibility(
                 visible = showSetoranFab,
-                enter = scaleIn(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                exit = scaleOut(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
+                enter = scaleIn(fastSpatialFloat) + fadeIn(effectsSpec),
+                exit = scaleOut(fastSpatialFloat) + fadeOut(fastEffectsSpec)
             ) {
                 ExtendedFloatingActionButton(
                     onClick = { halaqohVm.openNewEditor() },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                     text = { Text("Input") },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = MaterialTheme.shapes.large,
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
@@ -235,7 +240,7 @@ fun MainScaffold(
         bottomBar = {
             if (isMainShellVisible) {
                 ShortNavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 ) {
                     InputTab.entries.forEachIndexed { index, tab ->
                         val selected = pagerState.currentPage == index
@@ -244,7 +249,12 @@ fun MainScaffold(
                             onClick = {
                                 scope.launch { pagerState.animateScrollToPage(index) }
                             },
-                            icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = null
+                                )
+                            },
                             label = { Text(tab.label) },
                             colors = ShortNavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -263,7 +273,8 @@ fun MainScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
+                .consumeWindowInsets(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
             val routeKey = when {
                 isEditorOpen -> "editor"
@@ -274,41 +285,34 @@ fun MainScaffold(
 
             AnimatedContent(
                 targetState = routeKey,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp),
                 transitionSpec = {
                     when {
                         targetState == "editor" -> {
-                            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 12 }) togetherWith
-                                fadeOut(spring(stiffness = Spring.StiffnessMedium))
+                            (fadeIn(effectsSpec) + slideInVertically(spatialSpec) { it / 12 }) togetherWith
+                                fadeOut(fastEffectsSpec)
                         }
                         initialState == "editor" -> {
-                            fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
-                                (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                                    slideOutVertically(spring(stiffness = Spring.StiffnessMedium)) { it / 12 })
+                            fadeIn(effectsSpec) togetherWith
+                                (fadeOut(fastEffectsSpec) + slideOutVertically(spatialSpec) { it / 12 })
                         }
                         initialState == "main" -> {
-                            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 10 }) togetherWith
-                                (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { -it / 10 })
+                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { it / 10 }) togetherWith
+                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { -it / 10 })
                         }
                         targetState == "main" -> {
-                            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 10 }) togetherWith
-                                (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { it / 10 })
+                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { -it / 10 }) togetherWith
+                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { it / 10 })
                         }
                         targetState == "manage_santri" -> {
-                            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 10 }) togetherWith
-                                (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { -it / 10 })
+                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { it / 10 }) togetherWith
+                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { -it / 10 })
                         }
                         else -> {
-                            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 10 }) togetherWith
-                                (fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { it / 10 })
+                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { -it / 10 }) togetherWith
+                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { it / 10 })
                         }
                     }
                 },
@@ -386,6 +390,7 @@ fun MainScaffold(
                                 InputTab.SETORAN -> SetoranScreen(
                                     uiState = halaqohState,
                                     onEditEntry = halaqohVm::openEditEditor,
+                                    onNewInput = halaqohVm::openNewEditor,
                                     listState = setoranListState
                                 )
 
@@ -393,6 +398,7 @@ fun MainScaffold(
                                     uiState = halaqohState,
                                     onSelectSession = halaqohVm::selectSession,
                                     onToggleAttendance = halaqohVm::toggleAttendance,
+                                    onOpenSettings = { subScreen = SubScreen.SETTINGS },
                                     listState = absenListState
                                 )
                             }
@@ -409,7 +415,7 @@ fun MainScaffold(
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             confirmButton = {
                 TextButton(
                     onClick = {
