@@ -1,11 +1,15 @@
 package id.halaqohku.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,8 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +41,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Remove
@@ -47,6 +54,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -55,9 +63,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,31 +73,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
+import id.halaqohku.app.ui.theme.tonalTextFieldColors
 import id.halaqohku.app.ui.viewmodel.EditorSection
 import id.halaqohku.app.ui.viewmodel.SetoranEditorState
 import id.halaqohku.app.util.DateUtils
 import id.halaqohku.app.util.QuranPages
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalFoundationApi::class
+)
 @Composable
 fun SetoranEditorScreen(
     editorState: SetoranEditorState,
@@ -114,10 +126,31 @@ fun SetoranEditorScreen(
     onClearNote: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val semantics = LocalSemanticPalette.current
     val scrollState = rememberScrollState()
     var santriMenuExpanded by remember { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+
+    val attemptClose = {
+        if (!editorState.isSaving) {
+            if (editorState.isDirty) showDiscardConfirm = true else onClose()
+        }
+    }
+
+    BackHandler(enabled = true) {
+        attemptClose()
+    }
+
+    val isHeaderElevated = scrollState.value > 0
+    val headerBg by animateColorAsState(
+        targetValue = if (isHeaderElevated) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "editorHeaderBg"
+    )
 
     val selectedSantriName = santriList.firstOrNull { it.id == editorState.santriId }?.name.orEmpty()
 
@@ -137,8 +170,21 @@ fun SetoranEditorScreen(
     val zFooterText = when (zParsed) {
         QuranPages.ZiyadahParseResult.Empty -> "Belum diisi"
         is QuranPages.ZiyadahParseResult.Error -> zParsed.message
-        is QuranPages.ZiyadahParseResult.Valid -> zParsed.range.formatConversion()
+        is QuranPages.ZiyadahParseResult.Valid -> {
+            if (editorState.isAutoZiyadahPrefill) {
+                "${zParsed.range.formatConversion()} · lanjutan otomatis"
+            } else {
+                zParsed.range.formatConversion()
+            }
+        }
     }
+
+    val zStartInt = editorState.zStartText.toIntOrNull()
+    val zEndInt = editorState.zEndText.toIntOrNull()
+    val canDecZStart = zStartInt == null || zStartInt > QuranPages.MIN_PAGE
+    val canIncZStart = zStartInt == null || zStartInt < QuranPages.MAX_PAGE
+    val canDecZEnd = zEndInt == null || zEndInt > (zStartInt ?: QuranPages.MIN_PAGE).coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
+    val canIncZEnd = zEndInt == null || zEndInt < QuranPages.MAX_PAGE
 
     // Murojaah status
     val hasMurojaah = editorState.mPages > 0 && editorState.mReps > 0
@@ -173,47 +219,44 @@ fun SetoranEditorScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // Top bar: close button only
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onClose,
-                    enabled = !editorState.isSaving,
-                    shapes = IconButtonDefaults.shapes(),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Batal dan tutup editor",
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
+            // Sticky top bar + two-line editorial header (keeps Simpan always reachable while scrolling)
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
+                    .fillMaxWidth()
+                    .background(headerBg)
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 32.dp)
+                    .padding(top = 8.dp, bottom = 12.dp)
             ) {
-                // Two-line editorial header with Hapus & Simpan right beside title
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = attemptClose,
+                        enabled = !editorState.isSaving,
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Batal dan tutup editor",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 4.dp)
+                    ) {
                         Text(
                             text = if (editorState.isEditMode) "EDIT" else "BARU",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -237,25 +280,23 @@ fun SetoranEditorScreen(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (editorState.isEditMode) {
-                            val deleteColors = semantics.soft(AttendanceStatus.A)
                             IconButton(
                                 onClick = { showDeleteConfirm = true },
                                 enabled = !editorState.isSaving,
                                 shapes = IconButtonDefaults.shapes(),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = deleteColors.container,
-                                    contentColor = deleteColors.content
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
                                 ),
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Hapus entri setoran",
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -268,15 +309,17 @@ fun SetoranEditorScreen(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                             ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.heightIn(min = 40.dp)
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Simpan",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
@@ -284,13 +327,21 @@ fun SetoranEditorScreen(
                         }
                     }
                 }
+            }
 
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 32.dp)
+            ) {
                 // Unboxed master Santri selector directly on canvas
                 Text(
                     text = "Santri",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
                 ExposedDropdownMenuBox(
                     expanded = santriMenuExpanded,
@@ -305,18 +356,15 @@ fun SetoranEditorScreen(
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = santriMenuExpanded)
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.medium,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent
-                        ),
+                        colors = tonalTextFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .semantics {
+                                contentDescription = "Santri, $selectedSantriName. Ketuk untuk mengganti."
+                            }
                     )
                     ExposedDropdownMenu(
                         expanded = santriMenuExpanded,
@@ -339,10 +387,45 @@ fun SetoranEditorScreen(
                     }
                 }
 
+                // Inline validation banner (instead of hiding errors only in Snackbar)
+                AnimatedVisibility(
+                    visible = editorState.validationError != null,
+                    enter = expandVertically() + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = shrinkVertically() + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                ) {
+                    editorState.validationError?.let { err ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // 4 collapsible input cards (collapsed by default)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CollapsibleInputCard(
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
                         title = "Ziyadah",
@@ -351,18 +434,26 @@ fun SetoranEditorScreen(
                         isExpanded = EditorSection.ZIYADAH in editorState.expanded,
                         onToggle = { onToggleSection(EditorSection.ZIYADAH) },
                         footerText = zFooterText,
-                        footerColor = zSummaryColor,
+                        footerColor = if (zParsed is QuranPages.ZiyadahParseResult.Error) {
+                            MaterialTheme.colorScheme.error
+                        } else if (zParsed is QuranPages.ZiyadahParseResult.Valid) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         hasValue = hasZiyadah,
                         onClear = onClearZiyadah
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             NumericStepperWell(
                                 label = "Hal. Mulai",
                                 value = editorState.zStartText,
                                 onValueChange = onZiyadahStartInput,
+                                canDecrement = canDecZStart,
+                                canIncrement = canIncZStart,
                                 onDecrement = { onStepZiyadahStart(-1) },
                                 onIncrement = { onStepZiyadahStart(1) },
                                 modifier = Modifier.weight(1f)
@@ -371,6 +462,8 @@ fun SetoranEditorScreen(
                                 label = "Hal. Sampai",
                                 value = editorState.zEndText,
                                 onValueChange = onZiyadahEndInput,
+                                canDecrement = canDecZEnd,
+                                canIncrement = canIncZEnd,
                                 onDecrement = { onStepZiyadahEnd(-1) },
                                 onIncrement = { onStepZiyadahEnd(1) },
                                 modifier = Modifier.weight(1f)
@@ -390,14 +483,16 @@ fun SetoranEditorScreen(
                         hasValue = hasMurojaah,
                         onClear = onClearMurojaah
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CounterStepperWell(
                                     label = "Jml Hal",
                                     displayValue = editorState.mPages.toString(),
+                                    canDecrement = editorState.mPages > 0,
+                                    canIncrement = editorState.mPages < QuranPages.MAX_PAGE,
                                     onDecrement = { onStepMurojaahPages(-1) },
                                     onIncrement = { onStepMurojaahPages(1) },
                                     modifier = Modifier.weight(1f)
@@ -405,51 +500,53 @@ fun SetoranEditorScreen(
                                 CounterStepperWell(
                                     label = "Pengulangan",
                                     displayValue = "${editorState.mReps}x",
+                                    canDecrement = editorState.mReps > 0,
+                                    canIncrement = editorState.mReps < 50,
                                     onDecrement = { onStepMurojaahReps(-1) },
                                     onIncrement = { onStepMurojaahReps(1) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(1, 2, 3, 5, 7, 10).forEach { rep ->
-                                    val isSelected = hasMurojaah && editorState.mReps == rep
-                                    Surface(
-                                        onClick = { onToggleMurojaahPreset(rep) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 38.dp)
-                                            .semantics {
-                                                role = Role.RadioButton
-                                                selected = isSelected
-                                                contentDescription = "Ulang $rep kali"
-                                            }
+                            // 2 rows x 3 chips so every preset comfortably meets 48dp hit target
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(1, 2, 3, 5, 7, 10).chunked(3).forEach { rowReps ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = "${rep}x",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                color = if (isSelected) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                maxLines = 1
-                                            )
+                                        rowReps.forEach { rep ->
+                                            val isSelected = hasMurojaah && editorState.mReps == rep
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(MaterialTheme.shapes.small)
+                                                    .background(
+                                                        if (isSelected) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    )
+                                                    .toggleable(
+                                                        value = isSelected,
+                                                        role = Role.Checkbox,
+                                                        onValueChange = { onToggleMurojaahPreset(rep) }
+                                                    )
+                                                    .semantics { contentDescription = "Ulang $rep kali" }
+                                            ) {
+                                                Text(
+                                                    text = "${rep}x",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = if (isSelected) {
+                                                        MaterialTheme.colorScheme.onPrimary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -467,51 +564,48 @@ fun SetoranEditorScreen(
                         footerText = wFooterText,
                         footerColor = wSummaryColor,
                         hasValue = hasWirid,
-                        onClear = onClearWirid
+                        onClear = onClearWirid,
+                        bringIntoViewOnExpand = true
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            (1..30).toList().chunked(6).forEach { rowItems ->
+                        // 5 columns x 6 rows so every juz tile comfortably meets 48x48dp touch target on 360dp phones
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            (1..30).toList().chunked(5).forEach { rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     rowItems.forEach { juz ->
                                         val isSelected = juz in editorState.wiridJuz
-                                        Surface(
-                                            onClick = { onToggleWirid(juz) },
-                                            shape = RoundedCornerShape(9.dp),
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                            },
+                                        Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 38.dp)
-                                                .semantics {
-                                                    role = Role.Checkbox
-                                                    selected = isSelected
-                                                    contentDescription = "Juz $juz"
-                                                }
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.padding(vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = juz.toString(),
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontFeatureSettings = "tnum"
-                                                    ),
-                                                    color = if (isSelected) {
-                                                        MaterialTheme.colorScheme.onPrimary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    },
-                                                    maxLines = 1
+                                                .heightIn(min = 48.dp)
+                                                .clip(MaterialTheme.shapes.small)
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh
                                                 )
-                                            }
+                                                .toggleable(
+                                                    value = isSelected,
+                                                    role = Role.Checkbox,
+                                                    onValueChange = { onToggleWirid(juz) }
+                                                )
+                                                .semantics { contentDescription = "Juz $juz" }
+                                        ) {
+                                            Text(
+                                                text = juz.toString(),
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1
+                                            )
                                         }
                                     }
                                 }
@@ -530,21 +624,18 @@ fun SetoranEditorScreen(
                         footerColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         hasValue = hasNote,
                         onClear = onClearNote,
-                        capSummaryUnderHalf = true
+                        capSummaryUnderHalf = true,
+                        bringIntoViewOnExpand = true
                     ) {
                         TextField(
                             value = editorState.note,
                             onValueChange = onNoteInput,
                             placeholder = { Text("Mis. lancar, perbaiki mad") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                                disabledIndicatorColor = Color.Transparent
-                            ),
+                            singleLine = false,
+                            minLines = 1,
+                            maxLines = 3,
+                            shape = MaterialTheme.shapes.medium,
+                            colors = tonalTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -556,7 +647,7 @@ fun SetoranEditorScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             title = { Text("Hapus entri setoran?") },
             text = {
                 Text("Entri setoran milik ${selectedSantriName.ifBlank { "santri ini" }} pada ${DateUtils.formatShortDate(editorState.dateIso)} akan dihapus permanen.")
@@ -583,8 +674,40 @@ fun SetoranEditorScreen(
             }
         )
     }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Buang perubahan?") },
+            text = {
+                Text("Perubahan pada entri setoran ini belum disimpan.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardConfirm = false
+                        onClose()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Buang")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) {
+                    Text("Tetap Edit")
+                }
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun CollapsibleInputCard(
     icon: ImageVector,
@@ -598,16 +721,30 @@ private fun CollapsibleInputCard(
     hasValue: Boolean,
     onClear: () -> Unit,
     capSummaryUnderHalf: Boolean = false,
+    bringIntoViewOnExpand: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val rotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "chevRotation"
     )
+    val expandSizeSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    LaunchedEffect(isExpanded) {
+        if (isExpanded && bringIntoViewOnExpand) {
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -618,7 +755,7 @@ private fun CollapsibleInputCard(
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .semantics {
-                        contentDescription = if (isExpanded) "Tutup $title" else "Buka $title"
+                        stateDescription = if (isExpanded) "Terbuka" else "Tertutup"
                     }
             ) {
                 BoxWithConstraints(
@@ -638,7 +775,7 @@ private fun CollapsibleInputCard(
                                 .weight(1f, fill = false)
                                 .padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
                                 imageVector = icon,
@@ -658,7 +795,7 @@ private fun CollapsibleInputCard(
                         Row(
                             modifier = Modifier.widthIn(max = rightMaxWidth),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = summaryText,
@@ -686,48 +823,49 @@ private fun CollapsibleInputCard(
 
             AnimatedVisibility(
                 visible = isExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(expandSizeSpec) + fadeIn(effectsSpec),
+                exit = shrinkVertically(expandSizeSpec) + fadeOut(fastEffectsSpec)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp, top = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     content()
 
-                    // Fixed minimum footer height to prevent layout shift; Bersihkan always rendered
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 34.dp),
+                            .heightIn(min = 40.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = footerText,
-                            style = MaterialTheme.typography.labelMedium.copy(
+                            style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = if (hasValue) FontWeight.SemiBold else FontWeight.Normal,
                                 fontFeatureSettings = "tnum"
                             ),
                             color = footerColor,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 4.dp)
                         )
                         TextButton(
                             onClick = onClear,
                             enabled = hasValue,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .heightIn(min = 32.dp)
-                                .alpha(if (hasValue) 1f else 0.35f)
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(
                                 text = "Bersihkan",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
@@ -737,28 +875,32 @@ private fun CollapsibleInputCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun NumericStepperWell(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
+    canDecrement: Boolean,
+    canIncrement: Boolean,
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val semantics = LocalSemanticPalette.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -766,27 +908,31 @@ private fun NumericStepperWell(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Surface(
+                FilledTonalIconButton(
                     onClick = onDecrement,
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    modifier = Modifier.size(36.dp)
+                    enabled = canDecrement,
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = semantics.stepperButtonContainer,
+                        contentColor = semantics.stepperButtonContent
+                    ),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Kurangi $label",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = "Kurangi $label",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 36.dp),
+                        .heightIn(min = 40.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(semantics.stepperButtonContainer.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (value.isEmpty()) {
@@ -810,50 +956,57 @@ private fun NumericStepperWell(
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = label }
+                            .padding(horizontal = 4.dp)
+                            .semantics { contentDescription = "Ketik $label" }
                     )
                 }
 
-                Surface(
+                FilledTonalIconButton(
                     onClick = onIncrement,
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    modifier = Modifier.size(36.dp)
+                    enabled = canIncrement,
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = semantics.stepperButtonContainer,
+                        contentColor = semantics.stepperButtonContent
+                    ),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Tambah $label",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Tambah $label",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CounterStepperWell(
     label: String,
     displayValue: String,
+    canDecrement: Boolean,
+    canIncrement: Boolean,
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val semantics = LocalSemanticPalette.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -863,19 +1016,21 @@ private fun CounterStepperWell(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Surface(
+                FilledTonalIconButton(
                     onClick = onDecrement,
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    modifier = Modifier.size(36.dp)
+                    enabled = canDecrement,
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = semantics.stepperButtonContainer,
+                        contentColor = semantics.stepperButtonContent
+                    ),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Kurangi $label",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = "Kurangi $label",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 Text(
@@ -888,19 +1043,21 @@ private fun CounterStepperWell(
                     maxLines = 1
                 )
 
-                Surface(
+                FilledTonalIconButton(
                     onClick = onIncrement,
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    modifier = Modifier.size(36.dp)
+                    enabled = canIncrement,
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = semantics.stepperButtonContainer,
+                        contentColor = semantics.stepperButtonContent
+                    ),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Tambah $label",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Tambah $label",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

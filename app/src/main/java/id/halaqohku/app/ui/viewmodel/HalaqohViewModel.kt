@@ -38,7 +38,10 @@ data class SetoranEditorState(
     val wiridJuz: List<Int> = emptyList(),
     val note: String = "",
     val expanded: Set<EditorSection> = emptySet(), // All collapsed by default
-    val isSaving: Boolean = false
+    val isSaving: Boolean = false,
+    val isDirty: Boolean = false,
+    val isAutoZiyadahPrefill: Boolean = false,
+    val validationError: String? = null
 ) {
     val isEditMode: Boolean get() = entryId != null && entryId > 0L
 }
@@ -223,6 +226,8 @@ class HalaqohViewModel(
         savedStateHandle[KEY_ED_WIRID] = state.wiridJuz.joinToString(",")
         savedStateHandle[KEY_ED_NOTE] = state.note
         savedStateHandle[KEY_ED_EXPANDED] = state.expanded.joinToString(",") { it.name }
+        savedStateHandle[KEY_ED_DIRTY] = state.isDirty
+        savedStateHandle[KEY_ED_AUTO_Z] = state.isAutoZiyadahPrefill
     }
 
     private fun restoreEditorState(): SetoranEditorState? {
@@ -246,7 +251,9 @@ class HalaqohViewModel(
             wiridJuz = wirid,
             note = savedStateHandle.get<String>(KEY_ED_NOTE).orEmpty(),
             expanded = expanded,
-            isSaving = false
+            isSaving = false,
+            isDirty = savedStateHandle.get<Boolean>(KEY_ED_DIRTY) ?: false,
+            isAutoZiyadahPrefill = savedStateHandle.get<Boolean>(KEY_ED_AUTO_Z) ?: false
         )
     }
 
@@ -267,7 +274,9 @@ class HalaqohViewModel(
                 dateIso = state.selectedDateIso,
                 zStartText = defaultStart.toString(),
                 zEndText = defaultStart.toString(),
-                expanded = emptySet()
+                expanded = emptySet(),
+                isDirty = false,
+                isAutoZiyadahPrefill = true
             )
         )
     }
@@ -284,7 +293,9 @@ class HalaqohViewModel(
                 mReps = entry.mReps ?: 0,
                 wiridJuz = QuranPages.parseWiridJuz(entry.wiridJuz),
                 note = entry.note,
-                expanded = emptySet()
+                expanded = emptySet(),
+                isDirty = false,
+                isAutoZiyadahPrefill = false
             )
         )
     }
@@ -304,13 +315,15 @@ class HalaqohViewModel(
         val latestMap = uiState.value.latestZiyadahMap
         updateEditor { current ->
             if (current.isEditMode) {
-                current.copy(santriId = santriId)
+                current.copy(santriId = santriId, isDirty = true, validationError = null)
             } else {
                 val nextStart = QuranPages.defaultNextZiyadahStart(latestMap[santriId])
                 current.copy(
                     santriId = santriId,
                     zStartText = nextStart.toString(),
-                    zEndText = nextStart.toString()
+                    zEndText = nextStart.toString(),
+                    isAutoZiyadahPrefill = true,
+                    validationError = null
                 )
             }
         }
@@ -318,12 +331,12 @@ class HalaqohViewModel(
 
     fun onZiyadahStartInput(raw: String) {
         val digits = raw.filter { it.isDigit() }.take(3)
-        updateEditor { it.copy(zStartText = digits) }
+        updateEditor { it.copy(zStartText = digits, isDirty = true, isAutoZiyadahPrefill = false, validationError = null) }
     }
 
     fun onZiyadahEndInput(raw: String) {
         val digits = raw.filter { it.isDigit() }.take(3)
-        updateEditor { it.copy(zEndText = digits) }
+        updateEditor { it.copy(zEndText = digits, isDirty = true, isAutoZiyadahPrefill = false, validationError = null) }
     }
 
     fun stepZiyadahStart(delta: Int) {
@@ -339,7 +352,13 @@ class HalaqohViewModel(
             } else {
                 currentEnd
             }
-            current.copy(zStartText = nextStart.toString(), zEndText = nextEnd.toString())
+            current.copy(
+                zStartText = nextStart.toString(),
+                zEndText = nextEnd.toString(),
+                isDirty = true,
+                isAutoZiyadahPrefill = false,
+                validationError = null
+            )
         }
     }
 
@@ -352,12 +371,18 @@ class HalaqohViewModel(
             val baseEnd = (current.zEndText.toIntOrNull() ?: start)
                 .coerceIn(start, QuranPages.MAX_PAGE)
             val nextEnd = (baseEnd + delta).coerceIn(start, QuranPages.MAX_PAGE)
-            current.copy(zStartText = start.toString(), zEndText = nextEnd.toString())
+            current.copy(
+                zStartText = start.toString(),
+                zEndText = nextEnd.toString(),
+                isDirty = true,
+                isAutoZiyadahPrefill = false,
+                validationError = null
+            )
         }
     }
 
     fun clearEditorZiyadah() {
-        updateEditor { it.copy(zStartText = "", zEndText = "") }
+        updateEditor { it.copy(zStartText = "", zEndText = "", isDirty = true, isAutoZiyadahPrefill = false, validationError = null) }
     }
 
     fun stepMurojaahPages(delta: Int) {
@@ -368,7 +393,7 @@ class HalaqohViewModel(
                 current.mReps == 0 -> 1
                 else -> current.mReps
             }
-            current.copy(mPages = nextPages, mReps = nextReps)
+            current.copy(mPages = nextPages, mReps = nextReps, isDirty = true, validationError = null)
         }
     }
 
@@ -380,22 +405,27 @@ class HalaqohViewModel(
                 current.mPages == 0 -> 1
                 else -> current.mPages
             }
-            current.copy(mPages = nextPages, mReps = nextReps)
+            current.copy(mPages = nextPages, mReps = nextReps, isDirty = true, validationError = null)
         }
     }
 
     fun toggleMurojaahPreset(rep: Int) {
         updateEditor { current ->
             if (current.mPages > 0 && current.mReps == rep) {
-                current.copy(mPages = 0, mReps = 0)
+                current.copy(mPages = 0, mReps = 0, isDirty = true, validationError = null)
             } else {
-                current.copy(mPages = if (current.mPages == 0) 1 else current.mPages, mReps = rep)
+                current.copy(
+                    mPages = if (current.mPages == 0) 1 else current.mPages,
+                    mReps = rep,
+                    isDirty = true,
+                    validationError = null
+                )
             }
         }
     }
 
     fun clearEditorMurojaah() {
-        updateEditor { it.copy(mPages = 0, mReps = 0) }
+        updateEditor { it.copy(mPages = 0, mReps = 0, isDirty = true, validationError = null) }
     }
 
     fun toggleEditorWirid(juz: Int) {
@@ -405,20 +435,20 @@ class HalaqohViewModel(
             } else {
                 (current.wiridJuz + juz).sorted()
             }
-            current.copy(wiridJuz = next)
+            current.copy(wiridJuz = next, isDirty = true, validationError = null)
         }
     }
 
     fun clearEditorWirid() {
-        updateEditor { it.copy(wiridJuz = emptyList()) }
+        updateEditor { it.copy(wiridJuz = emptyList(), isDirty = true, validationError = null) }
     }
 
     fun onEditorNoteInput(value: String) {
-        updateEditor { it.copy(note = value) }
+        updateEditor { it.copy(note = value, isDirty = true, validationError = null) }
     }
 
     fun clearEditorNote() {
-        updateEditor { it.copy(note = "") }
+        updateEditor { it.copy(note = "", isDirty = true, validationError = null) }
     }
 
     fun saveEditorEntry() {
@@ -427,17 +457,22 @@ class HalaqohViewModel(
 
         val zParsed = QuranPages.parseZiyadahRange(ed.zStartText, ed.zEndText)
         if (zParsed is QuranPages.ZiyadahParseResult.Error) {
-            viewModelScope.launch { _events.send(HalaqohUiEvent.ShowMessage(zParsed.message)) }
+            updateEditor {
+                it.copy(
+                    expanded = it.expanded + EditorSection.ZIYADAH,
+                    validationError = zParsed.message
+                )
+            }
             return
         }
         val zRange = (zParsed as? QuranPages.ZiyadahParseResult.Valid)?.range
         val hasMurojaah = ed.mPages > 0 && ed.mReps > 0
         if (zRange == null && !hasMurojaah && ed.wiridJuz.isEmpty() && ed.note.isBlank()) {
-            viewModelScope.launch { _events.send(HalaqohUiEvent.ShowMessage("Isi minimal satu bagian setoran")) }
+            updateEditor { it.copy(validationError = "Isi minimal satu bagian setoran sebelum menyimpan.") }
             return
         }
 
-        _editorState.update { it?.copy(isSaving = true) }
+        _editorState.update { it?.copy(isSaving = true, validationError = null) }
         viewModelScope.launch {
             val saved = repository.saveSetoranEntry(
                 entryId = ed.entryId,
@@ -507,5 +542,7 @@ class HalaqohViewModel(
         private const val KEY_ED_WIRID = "ed_wirid"
         private const val KEY_ED_NOTE = "ed_note"
         private const val KEY_ED_EXPANDED = "ed_expanded"
+        private const val KEY_ED_DIRTY = "ed_dirty"
+        private const val KEY_ED_AUTO_Z = "ed_auto_z"
     }
 }
