@@ -68,6 +68,7 @@ import id.halaqohku.app.data.AppSettings
 import id.halaqohku.app.data.ThemeMode
 import id.halaqohku.app.ui.components.ExportRangeConnectedButtonGroup
 import id.halaqohku.app.ui.components.ThemeModeConnectedButtonGroup
+import id.halaqohku.app.ui.components.halaqohSegmentedShapes
 import id.halaqohku.app.ui.theme.dialogTextFieldColors
 import id.halaqohku.app.ui.viewmodel.ExportKind
 import id.halaqohku.app.ui.viewmodel.ExportRange
@@ -254,7 +255,7 @@ fun SettingsScreen(
                         )
                         SegmentedListItem(
                             onClick = onCopyWaLog,
-                            shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                            shapes = halaqohSegmentedShapes(index = 2, count = 3),
                             colors = ListItemDefaults.segmentedColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             ),
@@ -400,7 +401,7 @@ private fun CsvSegmentedRow(
     onSave: () -> Unit,
     onShare: () -> Unit
 ) {
-    val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+    val shapes = halaqohSegmentedShapes(index = index, count = count)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shapes.shape,
@@ -546,7 +547,7 @@ private fun SegmentedSettingsGroup(items: List<SettingsItemSpec>) {
             } else {
                 MaterialTheme.colorScheme.onSurface
             }
-            val shapes = ListItemDefaults.segmentedShapes(index = index, count = items.size)
+            val shapes = halaqohSegmentedShapes(index = index, count = items.size)
 
             val clickAction = spec.onClick
             if (clickAction != null) {

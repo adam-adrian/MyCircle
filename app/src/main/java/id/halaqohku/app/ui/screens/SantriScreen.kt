@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.ui.components.InitialsBadge
+import id.halaqohku.app.ui.components.halaqohSegmentedShapes
 import id.halaqohku.app.ui.theme.dialogTextFieldColors
 import id.halaqohku.app.ui.theme.tonalTextFieldColors
 import id.halaqohku.app.ui.viewmodel.SantriUiState
@@ -96,6 +97,9 @@ fun SantriScreen(
     val listItemColors = ListItemDefaults.segmentedColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     )
+    val itemFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val itemPlacement = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val itemFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     Column(
         modifier = modifier
@@ -218,11 +222,16 @@ fun SantriScreen(
 
                     SegmentedListItem(
                         onClick = { editingSantriId = item.santri.id },
-                        shapes = ListItemDefaults.segmentedShapes(
+                        shapes = halaqohSegmentedShapes(
                             index = index,
                             count = uiState.items.size
                         ),
                         colors = listItemColors,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = itemFadeIn,
+                            placementSpec = itemPlacement,
+                            fadeOutSpec = itemFadeOut
+                        ),
                         leadingContent = { InitialsBadge(name = item.santri.name) },
                         supportingContent = {
                             Text(

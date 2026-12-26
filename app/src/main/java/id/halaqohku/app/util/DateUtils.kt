@@ -48,10 +48,22 @@ object DateUtils {
 
     fun yearMonthOf(iso: String): YearMonth = YearMonth.from(parseIso(iso))
 
+    fun weekStartIso(iso: String): String =
+        toIso(parseIso(iso).with(DayOfWeek.MONDAY))
+
     fun weekDaysIso(iso: String): List<String> {
         val monday = parseIso(iso).with(DayOfWeek.MONDAY)
         return (0L..6L).map { toIso(monday.plusDays(it)) }
     }
+
+    fun weeksBetween(fromIso: String, toIso: String): Long {
+        val fromMon = parseIso(fromIso).with(DayOfWeek.MONDAY)
+        val toMon = parseIso(toIso).with(DayOfWeek.MONDAY)
+        return ChronoUnit.WEEKS.between(fromMon, toMon)
+    }
+
+    fun shiftWeeks(iso: String, deltaWeeks: Long): String =
+        toIso(parseIso(iso).plusWeeks(deltaWeeks))
 
     fun monthWindowRange(ym: YearMonth): Pair<String, String> {
         val start = ym.atDay(1).minusDays(7)

@@ -337,6 +337,13 @@ class HalaqohViewModel(
         calendarMonth.value = DateUtils.yearMonthOf(selectedDate.value)
     }
 
+    fun onVisibleWeekChanged(anchorDateIso: String) {
+        val ym = DateUtils.yearMonthOf(anchorDateIso)
+        if (calendarMonth.value != ym) {
+            calendarMonth.value = ym
+        }
+    }
+
     fun selectSession(session: Int) {
         val valid = if (session == 2) 2 else 1
         selectedSession.value = valid

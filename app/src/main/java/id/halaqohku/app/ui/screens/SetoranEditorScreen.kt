@@ -1,8 +1,8 @@
 package id.halaqohku.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.halaqohku.app.data.db.SantriEntity
+import id.halaqohku.app.ui.components.PredictiveBackContainer
 import id.halaqohku.app.ui.components.SemanticTagPill
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.theme.tonalTextFieldColors
@@ -155,10 +156,6 @@ fun SetoranEditorScreen(
         }
     }
 
-    BackHandler(enabled = true) {
-        attemptClose()
-    }
-
     // Scroll to top automatically when validation error appears so user always sees the banner
     LaunchedEffect(editorState.validationError) {
         if (editorState.validationError != null) {
@@ -213,10 +210,15 @@ fun SetoranEditorScreen(
         else -> "CATATAN HARIAN · BARU"
     }
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+    PredictiveBackContainer(
+        enabled = true,
+        onBack = attemptClose,
+        modifier = modifier
     ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -459,7 +461,9 @@ fun SetoranEditorScreen(
 
                 // PRIMARY CARD: ZIYADAH (ALWAYS OPEN, MULTI-SESSION, DRAFT-FIRST)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
@@ -777,6 +781,7 @@ fun SetoranEditorScreen(
                 }
             }
         }
+    }
     }
 
     if (showDeleteConfirm) {

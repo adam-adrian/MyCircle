@@ -51,6 +51,7 @@ import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.ui.components.AttendanceCompactButtons
 import id.halaqohku.app.ui.components.SemanticTagPill
 import id.halaqohku.app.ui.components.SessionConnectedButtonGroup
+import id.halaqohku.app.ui.components.halaqohSegmentedShapes
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.HalaqohUiState
 
@@ -75,6 +76,9 @@ fun AbsenScreen(
     val activeSessionName = uiState.settings.nameForSession(uiState.selectedSession)
 
     var sessionMenuExpanded by remember { mutableStateOf(false) }
+    val itemFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val itemPlacement = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val itemFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     LazyColumn(
         state = listState,
@@ -314,14 +318,20 @@ fun AbsenScreen(
                     key = { _, santri -> santri.id }
                 ) { index, santri ->
                     val status = uiState.attendanceForSession[santri.id]
-                    val shapes = ListItemDefaults.segmentedShapes(
+                    val shapes = halaqohSegmentedShapes(
                         index = index,
                         count = uiState.santriList.size
                     )
                     Surface(
                         shape = shapes.shape,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = itemFadeIn,
+                                placementSpec = itemPlacement,
+                                fadeOutSpec = itemFadeOut
+                            )
                     ) {
                         Row(
                             modifier = Modifier

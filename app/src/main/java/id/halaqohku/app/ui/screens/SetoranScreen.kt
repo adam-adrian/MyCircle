@@ -1,5 +1,6 @@
 package id.halaqohku.app.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.ui.components.InitialsBadge
 import id.halaqohku.app.ui.components.SemanticTagPill
+import id.halaqohku.app.ui.components.halaqohSegmentedShapes
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.HalaqohUiState
 import id.halaqohku.app.util.QuranPages
@@ -73,6 +75,9 @@ fun SetoranScreen(
     val itemColors = ListItemDefaults.segmentedColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     )
+    val itemFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val itemPlacement = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val itemFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     val totalActive = uiState.santriList.size
     val recordedActive = uiState.recordedActiveSantriCount
@@ -290,11 +295,16 @@ fun SetoranScreen(
 
                     SegmentedListItem(
                         onClick = { onOpenSantriDaily(todo.santri.id) },
-                        shapes = ListItemDefaults.segmentedShapes(
+                        shapes = halaqohSegmentedShapes(
                             index = index,
                             count = uiState.todoSantri.size
                         ),
                         colors = itemColors,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = itemFadeIn,
+                            placementSpec = itemPlacement,
+                            fadeOutSpec = itemFadeOut
+                        ),
                         leadingContent = {
                             InitialsBadge(name = todo.santri.name, highlighted = false)
                         },
@@ -357,11 +367,18 @@ fun SetoranScreen(
 
                     SegmentedListItem(
                         onClick = { onOpenSantriDaily(row.santriId) },
-                        shapes = ListItemDefaults.segmentedShapes(
+                        shapes = halaqohSegmentedShapes(
                             index = index,
                             count = uiState.doneSantri.size
                         ),
                         colors = itemColors,
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = itemFadeIn,
+                                placementSpec = itemPlacement,
+                                fadeOutSpec = itemFadeOut
+                            )
+                            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
                         leadingContent = {
                             InitialsBadge(name = row.santriName, highlighted = true)
                         },

@@ -1,7 +1,10 @@
 package id.halaqohku.app.ui.components
 
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,11 +14,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,18 +25,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -42,6 +45,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,13 +55,20 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -75,25 +87,124 @@ import id.halaqohku.app.ui.viewmodel.CalendarWindowData
 import id.halaqohku.app.ui.viewmodel.DayStatusGlyph
 import id.halaqohku.app.ui.viewmodel.ExportRange
 import id.halaqohku.app.util.DateUtils
-import java.time.DayOfWeek
 import java.time.YearMonth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+
+private val SegmentedOuterCorner = 20.dp
+private val SegmentedInnerCorner = 4.dp
+private val SegmentedPressedCorner = 14.dp
 
 /**
- * Compact v3.3 month trigger top bar:
- * - Left: "Desember 2026 ▾" opening the calendar & holiday sheet
+ * M3 Expressive segmented list item shapes that explicitly round all 4 corners when count == 1
+ * (works around Material3 1.5.0-alpha15 segmentedShapes returning small corners for single items).
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun halaqohSegmentedShapes(index: Int, count: Int): ListItemShapes {
+    val resting = when {
+        count <= 1 -> RoundedCornerShape(SegmentedOuterCorner)
+        index == 0 -> RoundedCornerShape(
+            topStart = SegmentedOuterCorner,
+            topEnd = SegmentedOuterCorner,
+            bottomStart = SegmentedInnerCorner,
+            bottomEnd = SegmentedInnerCorner
+        )
+        index == count - 1 -> RoundedCornerShape(
+            topStart = SegmentedInnerCorner,
+            topEnd = SegmentedInnerCorner,
+            bottomStart = SegmentedOuterCorner,
+            bottomEnd = SegmentedOuterCorner
+        )
+        else -> RoundedCornerShape(SegmentedInnerCorner)
+    }
+    return ListItemDefaults.shapes(
+        shape = resting,
+        selectedShape = resting,
+        pressedShape = RoundedCornerShape(SegmentedPressedCorner)
+    )
+}
+
+/**
+ * Wraps a sub-screen overlay with real gesture-driven Android Predictive Back animation
+ * (live scale, horizontal shift based on swipe edge, rounded corners, and reveal scrim).
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PredictiveBackContainer(
+    enabled: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val progress = remember { Animatable(0f) }
+    var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    val scope = rememberCoroutineScope()
+    val resetSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
+    PredictiveBackHandler(enabled = enabled) { backEvents: Flow<BackEventCompat> ->
+        try {
+            backEvents.collect { event ->
+                swipeEdge = event.swipeEdge
+                progress.snapTo(event.progress.coerceIn(0f, 1f))
+            }
+            // Commit back navigation; reset progress smoothly in case back opened a confirmation dialog
+            onBack()
+            scope.launch { progress.animateTo(0f, resetSpec) }
+        } catch (_: CancellationException) {
+            progress.animateTo(0f, resetSpec)
+        }
+    }
+
+    val p = progress.value
+    val cornerRadius = (28f * p).dp
+    val scale = 1f - (0.09f * p)
+    val direction = if (swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (p > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f * (1f - p)))
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = direction * (28.dp.toPx() * p)
+                    shadowElevation = if (p > 0.001f) 16.dp.toPx() else 0f
+                    shape = RoundedCornerShape(cornerRadius)
+                    clip = p > 0.001f
+                }
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Compact month trigger top bar:
+ * - Left: "Desember 2026 ▾" opening the native M3 DatePickerDialog
  * - Right: conditional "Hari ini" jump pill + Settings button
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HalaqohMonthTopBar(
-    dateIso: String,
-    onOpenCalendar: () -> Unit,
+    visibleMonth: YearMonth,
+    selectedDateIso: String,
+    onOpenDatePicker: () -> Unit,
     onJumpToday: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isToday = dateIso == DateUtils.todayIso()
-    val monthLabel = DateUtils.formatMonthLabel(dateIso)
+    val todayIso = DateUtils.todayIso()
+    val isTodayVisible = selectedDateIso == todayIso && visibleMonth == DateUtils.yearMonthOf(todayIso)
+    val monthLabel = DateUtils.formatMonthLabel(visibleMonth)
 
     TopAppBar(
         modifier = modifier,
@@ -108,7 +219,7 @@ fun HalaqohMonthTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenCalendar)
+                    .clickable(role = Role.Button, onClick = onOpenDatePicker)
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 8.dp)
                     .clearAndSetSemantics {
@@ -137,7 +248,7 @@ fun HalaqohMonthTopBar(
         },
         actions = {
             AnimatedVisibility(
-                visible = !isToday,
+                visible = !isTodayVisible,
                 enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
             ) {
@@ -174,8 +285,12 @@ fun HalaqohMonthTopBar(
     )
 }
 
+private const val WEEK_PAGER_CENTER = 500
+private const val WEEK_PAGER_COUNT = 1001
+
 /**
- * 7-day Monday-Sunday week strip with M3E corner shape morphing and status glyphs (● / ○ / ½ / –).
+ * Scroll-snap horizontal 7-day Monday-Sunday week strip powered by HorizontalPager.
+ * Swiping left/right snaps cleanly week-by-week and updates the visible month & status glyphs.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -184,333 +299,255 @@ fun WeekStrip(
     calendarWindow: CalendarWindowData,
     forAbsen: Boolean,
     onSelectDate: (String) -> Unit,
+    onVisibleWeekChanged: (anchorDateIso: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val todayIso = DateUtils.todayIso()
-    val weekDates = DateUtils.weekDaysIso(selectedDateIso)
+    val todayIso = remember { DateUtils.todayIso() }
+    val baseMondayIso = remember(todayIso) { DateUtils.weekStartIso(todayIso) }
+
+    fun pageForDate(iso: String): Int {
+        val delta = DateUtils.weeksBetween(baseMondayIso, iso).toInt()
+        return (WEEK_PAGER_CENTER + delta).coerceIn(0, WEEK_PAGER_COUNT - 1)
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = pageForDate(selectedDateIso),
+        pageCount = { WEEK_PAGER_COUNT }
+    )
+
+    // Keep pager aligned whenever selectedDateIso jumps via DatePicker or "Hari ini"
+    LaunchedEffect(selectedDateIso) {
+        val targetPage = pageForDate(selectedDateIso)
+        if (pagerState.currentPage != targetPage) {
+            pagerState.animateScrollToPage(targetPage)
+        }
+    }
+
+    // Update visible month & status query window once week swipe settles
+    LaunchedEffect(pagerState.settledPage) {
+        val weekOffset = (pagerState.settledPage - WEEK_PAGER_CENTER).toLong()
+        val weekMonday = DateUtils.shiftWeeks(baseMondayIso, weekOffset)
+        val anchorMidWeek = DateUtils.shiftDays(weekMonday, 3) // Thursday determines ISO week's month
+        onVisibleWeekChanged(anchorMidWeek)
+    }
+
     val spatialDp = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
     val effectsColor = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
 
-    Row(
+    HorizontalPager(
+        state = pagerState,
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 8.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        weekDates.forEach { dayIso ->
-            val isSelected = dayIso == selectedDateIso
-            val isToday = dayIso == todayIso
-            val status = calendarWindow.statusForDate(dayIso, forAbsen = forAbsen)
-            val isHoliday = status == DayStatusGlyph.FULL_HOLIDAY
+            .padding(bottom = 8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        pageSpacing = 12.dp
+    ) { page ->
+        val weekOffset = (page - WEEK_PAGER_CENTER).toLong()
+        val weekMonday = DateUtils.shiftWeeks(baseMondayIso, weekOffset)
+        val weekDates = DateUtils.weekDaysIso(weekMonday)
 
-            val cornerRadius by animateDpAsState(
-                targetValue = if (isSelected) 14.dp else 20.dp,
-                animationSpec = spatialDp,
-                label = "dayCorner"
-            )
-            val bg by animateColorAsState(
-                targetValue = when {
-                    isSelected -> MaterialTheme.colorScheme.primary
-                    isHoliday -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
-                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                animationSpec = effectsColor,
-                label = "dayBg"
-            )
-            val fg by animateColorAsState(
-                targetValue = when {
-                    isSelected -> MaterialTheme.colorScheme.onPrimary
-                    isHoliday -> MaterialTheme.colorScheme.outline
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                animationSpec = effectsColor,
-                label = "dayFg"
-            )
-            val glyphColor = when {
-                isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f)
-                status == DayStatusGlyph.FILLED -> MaterialTheme.colorScheme.primary
-                status == DayStatusGlyph.HALF_HOLIDAY -> MaterialTheme.colorScheme.onTertiaryContainer
-                else -> MaterialTheme.colorScheme.outline
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            weekDates.forEach { dayIso ->
+                val isSelected = dayIso == selectedDateIso
+                val isToday = dayIso == todayIso
+                val status = calendarWindow.statusForDate(dayIso, forAbsen = forAbsen)
+                val isHoliday = status == DayStatusGlyph.FULL_HOLIDAY
 
-            val dayName = DateUtils.shortDayName(dayIso)
-            val dayNum = DateUtils.dayOfMonth(dayIso)
-            val statusLabel = when (status) {
-                DayStatusGlyph.FILLED -> "terisi"
-                DayStatusGlyph.HALF_HOLIDAY -> "satu sesi libur"
-                DayStatusGlyph.FULL_HOLIDAY -> "libur"
-                DayStatusGlyph.EMPTY -> "kosong"
-            }
+                val cornerRadius by animateDpAsState(
+                    targetValue = if (isSelected) 14.dp else 20.dp,
+                    animationSpec = spatialDp,
+                    label = "dayCorner"
+                )
+                val bg by animateColorAsState(
+                    targetValue = when {
+                        isSelected -> MaterialTheme.colorScheme.primary
+                        isHoliday -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    animationSpec = effectsColor,
+                    label = "dayBg"
+                )
+                val fg by animateColorAsState(
+                    targetValue = when {
+                        isSelected -> MaterialTheme.colorScheme.onPrimary
+                        isHoliday -> MaterialTheme.colorScheme.outline
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                    animationSpec = effectsColor,
+                    label = "dayFg"
+                )
+                val glyphColor = when {
+                    isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f)
+                    status == DayStatusGlyph.FILLED -> MaterialTheme.colorScheme.primary
+                    status == DayStatusGlyph.HALF_HOLIDAY -> MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.outline
+                }
 
-            val cellShape = RoundedCornerShape(cornerRadius)
-            val borderModifier = if (isToday && !isSelected) {
-                Modifier.border(
-                    width = 1.5.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = cellShape
-                )
-            } else {
-                Modifier
-            }
+                val dayName = DateUtils.shortDayName(dayIso)
+                val dayNum = DateUtils.dayOfMonth(dayIso)
+                val statusLabel = when (status) {
+                    DayStatusGlyph.FILLED -> "terisi"
+                    DayStatusGlyph.HALF_HOLIDAY -> "satu sesi libur"
+                    DayStatusGlyph.FULL_HOLIDAY -> "libur"
+                    DayStatusGlyph.EMPTY -> "kosong"
+                }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(60.dp)
-                    .clip(cellShape)
-                    .background(bg)
-                    .then(borderModifier)
-                    .clickable(role = Role.Tab, onClick = { onSelectDate(dayIso) })
-                    .clearAndSetSemantics {
-                        role = Role.Tab
-                        selected = isSelected
-                        contentDescription = "$dayName $dayNum, $statusLabel"
-                    }
-                    .padding(vertical = 4.dp)
-            ) {
-                Text(
-                    text = dayName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = fg.copy(alpha = if (isSelected) 0.85f else 0.78f),
-                    maxLines = 1
-                )
-                Text(
-                    text = dayNum.toString(),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = fg,
-                    maxLines = 1
-                )
-                Text(
-                    text = status.symbol,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 10.sp
-                    ),
-                    color = glyphColor,
-                    maxLines = 1
-                )
+                val cellShape = RoundedCornerShape(cornerRadius)
+                val borderModifier = if (isToday && !isSelected) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = cellShape
+                    )
+                } else {
+                    Modifier
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(60.dp)
+                        .clip(cellShape)
+                        .background(bg)
+                        .then(borderModifier)
+                        .clickable(role = Role.Tab, onClick = { onSelectDate(dayIso) })
+                        .clearAndSetSemantics {
+                            role = Role.Tab
+                            selected = isSelected
+                            contentDescription = "$dayName $dayNum, $statusLabel"
+                        }
+                        .padding(vertical = 4.dp)
+                ) {
+                    Text(
+                        text = dayName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = fg.copy(alpha = if (isSelected) 0.85f else 0.78f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = dayNum.toString(),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = fg,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = status.symbol,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 10.sp
+                        ),
+                        color = glyphColor,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Month calendar dialog with status indicators (● / ○ / ½ / –) and full-day holiday toggle.
+ * Native Material 3 DatePickerDialog with integrated full-day holiday toggle for the picked date.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun HalaqohCalendarDialog(
+fun HalaqohDatePickerDialog(
     selectedDateIso: String,
     calendarWindow: CalendarWindowData,
-    forAbsen: Boolean,
     onSelectDate: (String) -> Unit,
-    onShiftMonth: (Long) -> Unit,
     onJumpToday: () -> Unit,
     onToggleFullHoliday: (dateIso: String, nextHoliday: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val ym: YearMonth = calendarWindow.month
-    val todayIso = DateUtils.todayIso()
-    val firstDayOfMonth = ym.atDay(1)
-    val leadingBlanks = (firstDayOfMonth.dayOfWeek.value - DayOfWeek.MONDAY.value + 7) % 7
-    val daysInMonth = ym.lengthOfMonth()
-    val isSelectedFullHoliday = calendarWindow.isFullHoliday(selectedDateIso)
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = DateUtils.isoToUtcMillis(selectedDateIso)
+    )
+    val pickedIso = datePickerState.selectedDateMillis
+        ?.let { DateUtils.utcMillisToIso(it) }
+        ?: selectedDateIso
+    val isPickedFullHoliday = calendarWindow.isFullHoliday(pickedIso)
 
-    AlertDialog(
+    DatePickerDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        title = {
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSelectDate(pickedIso)
+                    onDismiss()
+                }
+            ) {
+                Text("Pilih", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            Row {
+                if (selectedDateIso != DateUtils.todayIso()) {
+                    TextButton(
+                        onClick = {
+                            onJumpToday()
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Hari ini")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Batal")
+                }
+            }
+        }
+    ) {
+        Column {
+            DatePicker(
+                state = datePickerState,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onShiftMonth(-1) },
-                        shapes = IconButtonDefaults.shapes()
-                    ) {
-                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "Bulan sebelumnya")
-                    }
-                    Text(
-                        text = DateUtils.formatMonthLabel(ym),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    IconButton(
-                        onClick = { onShiftMonth(1) },
-                        shapes = IconButtonDefaults.shapes()
-                    ) {
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Bulan berikutnya")
-                    }
-                }
-                TextButton(onClick = {
-                    onJumpToday()
-                    onDismiss()
-                }) {
-                    Text("Hari ini", fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Ahd").forEach { dow ->
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = dow,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-                    }
-                }
-
-                val totalCells = leadingBlanks + daysInMonth
-                val rowCount = (totalCells + 6) / 7
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (r in 0 until rowCount) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            for (c in 0 until 7) {
-                                val cellIndex = r * 7 + c
-                                val dayNum = cellIndex - leadingBlanks + 1
-                                if (dayNum in 1..daysInMonth) {
-                                    val iso = DateUtils.toIso(ym.atDay(dayNum))
-                                    val isSel = iso == selectedDateIso
-                                    val isToday = iso == todayIso
-                                    val status = calendarWindow.statusForDate(iso, forAbsen = forAbsen)
-                                    val isOff = status == DayStatusGlyph.FULL_HOLIDAY
-                                    val shape = RoundedCornerShape(12.dp)
-                                    val bg = when {
-                                        isSel -> MaterialTheme.colorScheme.primary
-                                        isOff -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
-                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                    }
-                                    val fg = when {
-                                        isSel -> MaterialTheme.colorScheme.onPrimary
-                                        isOff -> MaterialTheme.colorScheme.outline
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    }
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(42.dp)
-                                            .clip(shape)
-                                            .background(bg)
-                                            .then(
-                                                if (isToday && !isSel) {
-                                                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
-                                                } else Modifier
-                                            )
-                                            .clickable {
-                                                onSelectDate(iso)
-                                                onDismiss()
-                                            }
-                                    ) {
-                                        Text(
-                                            text = dayNum.toString(),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            color = fg,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = status.symbol,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 8.sp,
-                                                lineHeight = 9.sp
-                                            ),
-                                            color = if (isSel) fg.copy(alpha = 0.9f) else MaterialTheme.colorScheme.primary,
-                                            maxLines = 1
-                                        )
-                                    }
-                                } else {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("● terisi", "○ kosong", "½ 1 sesi libur", "– libur").forEach { legend ->
-                        Text(
-                            text = legend,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Text(
+                    text = DateUtils.formatDisplayDate(pickedIso),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = {
+                        onToggleFullHoliday(pickedIso, !isPickedFullHoliday)
+                        onDismiss()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = DateUtils.formatDisplayDate(selectedDateIso),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = if (isPickedFullHoliday) "Aktifkan hari ini" else "Liburkan seharian (–)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = {
-                            onToggleFullHoliday(selectedDateIso, !isSelectedFullHoliday)
-                            onDismiss()
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = if (isSelectedFullHoliday) "Aktifkan hari ini" else "Liburkan seharian (–)",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1
-                        )
-                    }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Tutup")
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
