@@ -41,7 +41,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -141,7 +140,8 @@ fun PredictiveBackContainer(
     val progress = remember { Animatable(0f) }
     var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     val scope = rememberCoroutineScope()
-    val resetSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    // Critically damped effects spec so progress never overshoots below 0f (which crashes RoundedCornerShape)
+    val resetSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     PredictiveBackHandler(enabled = enabled) { backEvents: Flow<BackEventCompat> ->
         try {
@@ -157,8 +157,8 @@ fun PredictiveBackContainer(
         }
     }
 
-    val p = progress.value
-    val cornerRadius = (28f * p).dp
+    val p = progress.value.coerceIn(0f, 1f)
+    val cornerRadius = (28f * p).coerceAtLeast(0f).dp
     val scale = 1f - (0.09f * p)
     val direction = if (swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
 
@@ -196,6 +196,7 @@ fun PredictiveBackContainer(
 @Composable
 fun HalaqohMonthTopBar(
     visibleMonth: YearMonth,
+    visibleWeekStartIso: String,
     selectedDateIso: String,
     onOpenDatePicker: () -> Unit,
     onJumpToday: () -> Unit,
@@ -203,7 +204,8 @@ fun HalaqohMonthTopBar(
     modifier: Modifier = Modifier
 ) {
     val todayIso = DateUtils.todayIso()
-    val isTodayVisible = selectedDateIso == todayIso && visibleMonth == DateUtils.yearMonthOf(todayIso)
+    val todayWeekStart = DateUtils.weekStartIso(todayIso)
+    val isTodayVisible = selectedDateIso == todayIso && visibleWeekStartIso == todayWeekStart
     val monthLabel = DateUtils.formatMonthLabel(visibleMonth)
 
     TopAppBar(
@@ -296,10 +298,11 @@ private const val WEEK_PAGER_COUNT = 1001
 @Composable
 fun WeekStrip(
     selectedDateIso: String,
+    jumpTodayTick: Int,
     calendarWindow: CalendarWindowData,
     forAbsen: Boolean,
     onSelectDate: (String) -> Unit,
-    onVisibleWeekChanged: (anchorDateIso: String) -> Unit,
+    onVisibleWeekChanged: (weekMondayIso: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val todayIso = remember { DateUtils.todayIso() }
@@ -316,19 +319,18 @@ fun WeekStrip(
     )
 
     // Keep pager aligned whenever selectedDateIso jumps via DatePicker or "Hari ini"
-    LaunchedEffect(selectedDateIso) {
+    LaunchedEffect(selectedDateIso, jumpTodayTick) {
         val targetPage = pageForDate(selectedDateIso)
         if (pagerState.currentPage != targetPage) {
             pagerState.animateScrollToPage(targetPage)
         }
     }
 
-    // Update visible month & status query window once week swipe settles
+    // Update visible week, month label & status query window once week swipe settles
     LaunchedEffect(pagerState.settledPage) {
         val weekOffset = (pagerState.settledPage - WEEK_PAGER_CENTER).toLong()
         val weekMonday = DateUtils.shiftWeeks(baseMondayIso, weekOffset)
-        val anchorMidWeek = DateUtils.shiftDays(weekMonday, 3) // Thursday determines ISO week's month
-        onVisibleWeekChanged(anchorMidWeek)
+        onVisibleWeekChanged(weekMonday)
     }
 
     val spatialDp = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
@@ -398,7 +400,7 @@ fun WeekStrip(
                     DayStatusGlyph.EMPTY -> "kosong"
                 }
 
-                val cellShape = RoundedCornerShape(cornerRadius)
+                val cellShape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
                 val borderModifier = if (isToday && !isSelected) {
                     Modifier.border(
                         width = 1.5.dp,
@@ -414,7 +416,7 @@ fun WeekStrip(
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp)
+                        .height(64.dp)
                         .clip(cellShape)
                         .background(bg)
                         .then(borderModifier)
@@ -424,23 +426,29 @@ fun WeekStrip(
                             selected = isSelected
                             contentDescription = "$dayName $dayNum, $statusLabel"
                         }
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 6.dp)
                 ) {
                     Text(
                         text = dayName,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp
+                        ),
                         color = fg.copy(alpha = if (isSelected) 0.85f else 0.78f),
                         maxLines = 1
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = dayNum.toString(),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
+                            lineHeight = 17.sp,
                             fontFeatureSettings = "tnum"
                         ),
                         color = fg,
                         maxLines = 1
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = status.symbol,
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -458,16 +466,14 @@ fun WeekStrip(
 }
 
 /**
- * Native Material 3 DatePickerDialog with integrated full-day holiday toggle for the picked date.
+ * Native Material 3 DatePickerDialog without extra stacked chrome that compresses the calendar grid.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HalaqohDatePickerDialog(
     selectedDateIso: String,
-    calendarWindow: CalendarWindowData,
     onSelectDate: (String) -> Unit,
     onJumpToday: () -> Unit,
-    onToggleFullHoliday: (dateIso: String, nextHoliday: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val datePickerState = rememberDatePickerState(
@@ -476,7 +482,6 @@ fun HalaqohDatePickerDialog(
     val pickedIso = datePickerState.selectedDateMillis
         ?.let { DateUtils.utcMillisToIso(it) }
         ?: selectedDateIso
-    val isPickedFullHoliday = calendarWindow.isFullHoliday(pickedIso)
 
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -509,44 +514,7 @@ fun HalaqohDatePickerDialog(
             }
         }
     ) {
-        Column {
-            DatePicker(
-                state = datePickerState,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = DateUtils.formatDisplayDate(pickedIso),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                FilledTonalButton(
-                    onClick = {
-                        onToggleFullHoliday(pickedIso, !isPickedFullHoliday)
-                        onDismiss()
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (isPickedFullHoliday) "Aktifkan hari ini" else "Liburkan seharian (–)",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
+        DatePicker(state = datePickerState)
     }
 }
 
@@ -659,11 +627,13 @@ fun AttendanceCompactButtons(
                 label = "attEnd_${status.code}"
             )
 
+            val safeStart = startCorner.coerceAtLeast(0.dp)
+            val safeEnd = endCorner.coerceAtLeast(0.dp)
             val shape = RoundedCornerShape(
-                topStart = startCorner,
-                bottomStart = startCorner,
-                topEnd = endCorner,
-                bottomEnd = endCorner
+                topStart = safeStart,
+                bottomStart = safeStart,
+                topEnd = safeEnd,
+                bottomEnd = safeEnd
             )
 
             Box(

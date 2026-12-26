@@ -36,6 +36,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ fun AbsenScreen(
     onToggleAttendance: (santriId: Long, status: AttendanceStatus) -> Unit,
     onMarkAllPresent: () -> Unit,
     onMarkSessionHoliday: (session: Int, isHoliday: Boolean) -> Unit,
+    onSetFullDayHoliday: (isHoliday: Boolean) -> Unit,
     onClearSessionAttendance: () -> Unit,
     onOpenSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
@@ -137,7 +139,13 @@ fun AbsenScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         FilledTonalButton(
-                            onClick = { onMarkSessionHoliday(uiState.selectedSession, false) },
+                            onClick = {
+                                if (uiState.isFullHoliday) {
+                                    onSetFullDayHoliday(false)
+                                } else {
+                                    onMarkSessionHoliday(uiState.selectedSession, false)
+                                }
+                            },
                             shapes = ButtonDefaults.shapes(),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -145,9 +153,22 @@ fun AbsenScreen(
                             )
                         ) {
                             Text(
-                                text = "Aktifkan kembali $activeSessionName",
+                                text = if (uiState.isFullHoliday) {
+                                    "Aktifkan kembali hari ini"
+                                } else {
+                                    "Aktifkan kembali $activeSessionName"
+                                },
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                        if (!uiState.isFullHoliday) {
+                            TextButton(onClick = { onSetFullDayHoliday(true) }) {
+                                Text("Liburkan seharian (–)", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            TextButton(onClick = { onMarkSessionHoliday(uiState.selectedSession, false) }) {
+                                Text("Aktifkan hanya $activeSessionName")
+                            }
                         }
                     }
                 }
@@ -234,6 +255,20 @@ fun AbsenScreen(
                                         onClick = {
                                             sessionMenuExpanded = false
                                             onMarkSessionHoliday(uiState.selectedSession, true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Liburkan semua sesi") },
+                                        trailingIcon = {
+                                            Text(
+                                                text = "–",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.outline
+                                            )
+                                        },
+                                        onClick = {
+                                            sessionMenuExpanded = false
+                                            onSetFullDayHoliday(true)
                                         }
                                     )
                                     DropdownMenuItem(

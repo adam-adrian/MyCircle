@@ -276,6 +276,7 @@ fun MainScaffold(
                         ) {
                             HalaqohMonthTopBar(
                                 visibleMonth = halaqohState.calendarWindow.month,
+                                visibleWeekStartIso = halaqohState.visibleWeekStartIso,
                                 selectedDateIso = halaqohState.selectedDateIso,
                                 onOpenDatePicker = {
                                     halaqohVm.syncCalendarMonthToSelectedDate()
@@ -286,6 +287,7 @@ fun MainScaffold(
                             )
                             WeekStrip(
                                 selectedDateIso = halaqohState.selectedDateIso,
+                                jumpTodayTick = halaqohState.jumpTodayTick,
                                 calendarWindow = halaqohState.calendarWindow,
                                 forAbsen = isAbsenTab,
                                 onSelectDate = halaqohVm::selectDateIso,
@@ -363,7 +365,8 @@ fun MainScaffold(
                             icon = {
                                 Icon(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = null
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             },
                             label = {
@@ -423,6 +426,7 @@ fun MainScaffold(
                                         onToggleAttendance = halaqohVm::toggleAttendance,
                                         onMarkAllPresent = halaqohVm::markAllUnmarkedPresent,
                                         onMarkSessionHoliday = halaqohVm::setSessionHoliday,
+                                        onSetFullDayHoliday = { isHoliday -> halaqohVm.setFullDayHoliday(isHoliday = isHoliday) },
                                         onClearSessionAttendance = halaqohVm::clearCurrentSessionAttendance,
                                         onOpenSettings = { subScreen = SubScreen.SETTINGS },
                                         listState = absenListState
@@ -584,10 +588,8 @@ fun MainScaffold(
     if (showDatePicker) {
         HalaqohDatePickerDialog(
             selectedDateIso = halaqohState.selectedDateIso,
-            calendarWindow = halaqohState.calendarWindow,
             onSelectDate = halaqohVm::selectDateIso,
             onJumpToday = halaqohVm::selectToday,
-            onToggleFullHoliday = { iso, nextHoliday -> halaqohVm.setFullDayHoliday(iso, nextHoliday) },
             onDismiss = { showDatePicker = false }
         )
     }

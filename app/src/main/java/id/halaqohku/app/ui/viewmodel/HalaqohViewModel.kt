@@ -117,6 +117,8 @@ data class CalendarWindowData(
 
 data class HalaqohUiState(
     val selectedDateIso: String = DateUtils.todayIso(),
+    val visibleWeekStartIso: String = DateUtils.weekStartIso(DateUtils.todayIso()),
+    val jumpTodayTick: Int = 0,
     val selectedSession: Int = 1,
     val settings: AppSettings = AppSettings(),
     val santriList: List<SantriEntity> = emptyList(),
@@ -157,6 +159,8 @@ class HalaqohViewModel(
     private val selectedDate = MutableStateFlow(
         savedStateHandle.get<String>(KEY_SELECTED_DATE) ?: DateUtils.todayIso()
     )
+    private val visibleWeekStart = MutableStateFlow(DateUtils.weekStartIso(selectedDate.value))
+    private val jumpTodayTick = MutableStateFlow(0)
     private val selectedSession = MutableStateFlow(
         savedStateHandle.get<Int>(KEY_SELECTED_SESSION)?.takeIf { it == 1 || it == 2 } ?: 1
     )
@@ -196,9 +200,11 @@ class HalaqohViewModel(
         setoranForDate,
         lastSetoranDateMap,
         latestZiyadahUpTo,
-        calendarWindowFlow
-    ) { att, set, lastDates, latestZ, calWindow ->
-        DateCombinedData(att, set, lastDates, latestZ, calWindow)
+        combine(calendarWindowFlow, visibleWeekStart, jumpTodayTick) { cw, ws, tick ->
+            Triple(cw, ws, tick)
+        }
+    ) { att, set, lastDates, latestZ, (calWindow, weekStart, tick) ->
+        DateCombinedData(att, set, lastDates, latestZ, calWindow, weekStart, tick)
     }
 
     val uiState: StateFlow<HalaqohUiState> = combine(
@@ -281,6 +287,8 @@ class HalaqohViewModel(
 
         HalaqohUiState(
             selectedDateIso = dateIso,
+            visibleWeekStartIso = dateData.visibleWeekStartIso,
+            jumpTodayTick = dateData.jumpTodayTick,
             selectedSession = session,
             settings = settings,
             santriList = santriList,
@@ -312,11 +320,14 @@ class HalaqohViewModel(
         val setoranList: List<SetoranEntryEntity>,
         val lastSetoranDates: List<id.halaqohku.app.data.db.LastSetoranDateInfo>,
         val latestZiyadah: List<id.halaqohku.app.data.db.LastZiyadahInfo>,
-        val calendarWindow: CalendarWindowData
+        val calendarWindow: CalendarWindowData,
+        val visibleWeekStartIso: String,
+        val jumpTodayTick: Int
     )
 
     fun selectDateIso(dateIso: String) {
         selectedDate.value = dateIso
+        visibleWeekStart.value = DateUtils.weekStartIso(dateIso)
         calendarMonth.value = DateUtils.yearMonthOf(dateIso)
         savedStateHandle[KEY_SELECTED_DATE] = dateIso
     }
@@ -324,6 +335,7 @@ class HalaqohViewModel(
     fun selectToday() {
         val today = DateUtils.todayIso()
         selectDateIso(today)
+        jumpTodayTick.update { it + 1 }
         viewModelScope.launch {
             _events.send(HalaqohUiEvent.ShowMessage("Kembali ke ${DateUtils.formatDisplayDate(today)}"))
         }
@@ -337,8 +349,12 @@ class HalaqohViewModel(
         calendarMonth.value = DateUtils.yearMonthOf(selectedDate.value)
     }
 
-    fun onVisibleWeekChanged(anchorDateIso: String) {
-        val ym = DateUtils.yearMonthOf(anchorDateIso)
+    fun onVisibleWeekChanged(weekMondayIso: String) {
+        if (visibleWeekStart.value != weekMondayIso) {
+            visibleWeekStart.value = weekMondayIso
+        }
+        val anchorMidWeek = DateUtils.shiftDays(weekMondayIso, 3)
+        val ym = DateUtils.yearMonthOf(anchorMidWeek)
         if (calendarMonth.value != ym) {
             calendarMonth.value = ym
         }
