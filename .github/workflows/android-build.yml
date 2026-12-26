@@ -1,4 +1,4 @@
-name: Android Debug Build
+name: Android Build
 
 on:
   push:
@@ -19,23 +19,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-debug:
-    name: Build Debug APK
+  build:
+    name: Build Debug & Release APKs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Read app version
         id: app_version
@@ -45,32 +45,81 @@ jobs:
           echo "name=${VERSION:-unknown}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE:-0}" >> "$GITHUB_OUTPUT"
 
+      - name: Decode release keystore (if configured)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            KS_PATH="$RUNNER_TEMP/release-keystore.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS_PATH"
+            echo "RELEASE_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace --no-daemon
+      - name: Build debug & release APKs
+        run: ./gradlew assembleDebug assembleRelease --stacktrace --no-daemon
 
-      - name: Prepare versioned APK
-        id: apk
+      - name: Clean up temporary keystore
+        if: always() && steps.signing.outputs.signed == 'true'
+        run: rm -f "$RUNNER_TEMP/release-keystore.jks"
+
+      - name: Prepare versioned APKs
+        id: apks
         run: |
-          SRC="app/build/outputs/apk/debug/app-debug.apk"
-          OUT="app/build/outputs/apk/debug/HalaqohKu-v${{ steps.app_version.outputs.name }}-debug.apk"
-          cp "$SRC" "$OUT"
-          SIZE=$(du -h "$OUT" | cut -f1)
-          echo "path=$OUT" >> "$GITHUB_OUTPUT"
-          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          VER="${{ steps.app_version.outputs.name }}"
+          CODE="${{ steps.app_version.outputs.code }}"
+
+          DEBUG_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          DEBUG_OUT="app/build/outputs/apk/debug/HalaqohKu-v${VER}-debug.apk"
+          cp "$DEBUG_SRC" "$DEBUG_OUT"
+          DEBUG_SIZE=$(du -h "$DEBUG_OUT" | cut -f1)
+          echo "debug_path=$DEBUG_OUT" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ] && [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            REL_SRC="app/build/outputs/apk/release/app-release.apk"
+            REL_OUT="app/build/outputs/apk/release/HalaqohKu-v${VER}-release.apk"
+            REL_STATUS="Signed"
+          else
+            REL_SRC="app/build/outputs/apk/release/app-release-unsigned.apk"
+            REL_OUT="app/build/outputs/apk/release/HalaqohKu-v${VER}-release-unsigned.apk"
+            REL_STATUS="Unsigned (add RELEASE_KEYSTORE_* secrets to sign)"
+          fi
+          cp "$REL_SRC" "$REL_OUT"
+          REL_SIZE=$(du -h "$REL_OUT" | cut -f1)
+          echo "release_path=$REL_OUT" >> "$GITHUB_OUTPUT"
+
           {
-            echo "### HalaqohKu Debug Build"
-            echo "- **Version:** \`v${{ steps.app_version.outputs.name }}\` (\`versionCode = ${{ steps.app_version.outputs.code }}\`)"
+            echo "### HalaqohKu Build Summary"
+            echo "- **Version:** \`v${VER}\` (\`versionCode = ${CODE}\`)"
             echo "- **Commit:** \`${GITHUB_SHA::7}\`"
-            echo "- **APK Size:** \`${SIZE}\`"
+            echo "- **Debug APK:** \`id.halaqohku.app.debug\` · \`${DEBUG_SIZE}\`"
+            echo "- **Release APK:** \`id.halaqohku.app\` · \`${REL_SIZE}\` · ${REL_STATUS}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: HalaqohKu-v${{ steps.app_version.outputs.name }}-debug
-          path: ${{ steps.apk.outputs.path }}
+          path: ${{ steps.apks.outputs.debug_path }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: HalaqohKu-v${{ steps.app_version.outputs.name }}-release
+          path: ${{ steps.apks.outputs.release_path }}
           retention-days: 14
           if-no-files-found: error
