@@ -738,42 +738,41 @@ fun SetoranEditorScreen(
                 val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
                 val fastFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
-                Box(modifier = Modifier.bringIntoViewRequester(panelBringIntoView)) {
-                    AnimatedVisibility(
-                        visible = editorState.openPanel != null,
-                        enter = expandVertically(expandSpec) + fadeIn(fadeSpec),
-                        exit = shrinkVertically(collapseSpec) + fadeOut(fastFadeSpec)
-                    ) {
-                        when (editorState.openPanel) {
-                            DailyExtraPanel.MUROJAAH -> {
-                                MurojaahPanelCard(
-                                    mPages = editorState.mPages,
-                                    mReps = editorState.mReps,
-                                    hasMurojaah = hasMurojaah,
-                                    onStepPages = onStepMurojaahPages,
-                                    onStepReps = onStepMurojaahReps,
-                                    onTogglePreset = onToggleMurojaahPreset,
-                                    onClear = onClearMurojaah
-                                )
-                            }
-                            DailyExtraPanel.WIRID -> {
-                                WiridPanelCard(
-                                    selectedJuz = editorState.wiridJuz,
-                                    onToggleJuz = onToggleWirid,
-                                    onClear = onClearWirid
-                                )
-                            }
-                            DailyExtraPanel.NOTE -> {
-                                NotePanelCard(
-                                    note = editorState.note,
-                                    hasNote = hasNote,
-                                    onNoteInput = onNoteInput,
-                                    onAppendTag = onAppendNoteTag,
-                                    onClear = onClearNote
-                                )
-                            }
-                            null -> Unit
+                AnimatedVisibility(
+                    visible = editorState.openPanel != null,
+                    modifier = Modifier.bringIntoViewRequester(panelBringIntoView),
+                    enter = expandVertically(expandSpec) + fadeIn(fadeSpec),
+                    exit = shrinkVertically(collapseSpec) + fadeOut(fastFadeSpec)
+                ) {
+                    when (editorState.openPanel) {
+                        DailyExtraPanel.MUROJAAH -> {
+                            MurojaahPanelCard(
+                                mPages = editorState.mPages,
+                                mReps = editorState.mReps,
+                                hasMurojaah = hasMurojaah,
+                                onStepPages = onStepMurojaahPages,
+                                onStepReps = onStepMurojaahReps,
+                                onTogglePreset = onToggleMurojaahPreset,
+                                onClear = onClearMurojaah
+                            )
                         }
+                        DailyExtraPanel.WIRID -> {
+                            WiridPanelCard(
+                                selectedJuz = editorState.wiridJuz,
+                                onToggleJuz = onToggleWirid,
+                                onClear = onClearWirid
+                            )
+                        }
+                        DailyExtraPanel.NOTE -> {
+                            NotePanelCard(
+                                note = editorState.note,
+                                hasNote = hasNote,
+                                onNoteInput = onNoteInput,
+                                onAppendTag = onAppendNoteTag,
+                                onClear = onClearNote
+                            )
+                        }
+                        null -> Unit
                     }
                 }
             }
