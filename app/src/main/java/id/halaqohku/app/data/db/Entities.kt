@@ -75,7 +75,11 @@ data class AttendanceEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("dateIso"), Index("santriId")]
+    indices = [
+        Index("dateIso"),
+        Index("santriId"),
+        Index(value = ["santriId", "dateIso"])
+    ]
 )
 data class SetoranEntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -101,9 +105,33 @@ data class SetoranEntryEntity(
         get() = if (mPages != null && mReps != null && mPages > 0 && mReps > 0) mPages * mReps else 0
 }
 
+/**
+ * Marks a specific halaqoh session (1 or 2) on a date as holiday.
+ * Both sessions marked = full-day holiday; one session marked = half-day holiday.
+ */
+@Entity(
+    tableName = "session_holidays",
+    primaryKeys = ["dateIso", "session"]
+)
+data class SessionHolidayEntity(
+    val dateIso: String, // yyyy-MM-dd
+    val session: Int     // 1 or 2
+)
+
 data class LastZiyadahInfo(
     val santriId: Long,
     val zEnd: Int
+)
+
+data class LastSetoranDateInfo(
+    val santriId: Long,
+    val lastDateIso: String
+)
+
+data class SantriIdName(
+    val id: Long,
+    val name: String,
+    val isActive: Boolean
 )
 
 data class AttendanceExportRow(

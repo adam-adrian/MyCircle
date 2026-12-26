@@ -16,8 +16,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 @Database(
-    entities = [SantriEntity::class, AttendanceEntity::class, SetoranEntryEntity::class],
-    version = 2,
+    entities = [
+        SantriEntity::class,
+        AttendanceEntity::class,
+        SetoranEntryEntity::class,
+        SessionHolidayEntity::class
+    ],
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(HalaqohConverters::class)
@@ -84,7 +89,8 @@ abstract class HalaqohDatabase : RoomDatabase() {
                         INSERT OR REPLACE INTO `attendance` (`santriId`, `dateIso`, `session`, `status`, `updatedAt`)
                         SELECT `santriId`, `dateIso`, 1, `session1Status`, `updatedAt`
                         FROM `daily_records`
-                        WHERE `session1Status` IS NOT NULL
+                        WHERE `session1Status` IN ('H', 'S', 'I', 'A')
+                          AND EXISTS (SELECT 1 FROM `santri` WHERE `id` = `daily_records`.`santriId`)
                         """.trimIndent()
                     )
                     db.execSQL(
@@ -92,7 +98,8 @@ abstract class HalaqohDatabase : RoomDatabase() {
                         INSERT OR REPLACE INTO `attendance` (`santriId`, `dateIso`, `session`, `status`, `updatedAt`)
                         SELECT `santriId`, `dateIso`, 2, `session2Status`, `updatedAt`
                         FROM `daily_records`
-                        WHERE `session2Status` IS NOT NULL
+                        WHERE `session2Status` IN ('H', 'S', 'I', 'A')
+                          AND EXISTS (SELECT 1 FROM `santri` WHERE `id` = `daily_records`.`santriId`)
                         """.trimIndent()
                     )
                     db.execSQL(
@@ -108,17 +115,36 @@ abstract class HalaqohDatabase : RoomDatabase() {
                             CASE WHEN `ziyadahPage` IS NOT NULL THEN 1 ELSE 0 END,
                             NULL, NULL,
                             CASE WHEN `ziyadahPage` IS NOT NULL THEN CAST(`ziyadahPage` AS TEXT) ELSE '' END,
-                            `murojaahPages`, `murojaahReps`,
+                            CASE WHEN `murojaahPages` > 0 AND `murojaahReps` > 0 THEN `murojaahPages` ELSE NULL END,
+                            CASE WHEN `murojaahPages` > 0 AND `murojaahReps` > 0 THEN `murojaahReps` ELSE NULL END,
                             COALESCE(`wiridJuz`, ''), COALESCE(`note`, '')
                         FROM `daily_records`
-                        WHERE `ziyadahPage` IS NOT NULL
-                           OR (`murojaahPages` IS NOT NULL AND `murojaahReps` IS NOT NULL)
+                        WHERE EXISTS (SELECT 1 FROM `santri` WHERE `id` = `daily_records`.`santriId`)
+                          AND (`ziyadahPage` IS NOT NULL
+                           OR (`murojaahPages` > 0 AND `murojaahReps` > 0)
                            OR (`wiridJuz` IS NOT NULL AND `wiridJuz` != '')
-                           OR (`note` IS NOT NULL AND `note` != '')
+                           OR (`note` IS NOT NULL AND `note` != ''))
                         """.trimIndent()
                     )
                     db.execSQL("DROP TABLE IF EXISTS `daily_records`")
                 }
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `session_holidays` (
+                        `dateIso` TEXT NOT NULL,
+                        `session` INTEGER NOT NULL,
+                        PRIMARY KEY(`dateIso`, `session`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_setoran_entries_santriId_dateIso` ON `setoran_entries` (`santriId`, `dateIso`)"
+                )
             }
         }
 
@@ -135,7 +161,8 @@ abstract class HalaqohDatabase : RoomDatabase() {
                 HalaqohDatabase::class.java,
                 "halaqohku.db"
             )
-                .addMigrations(MIGRATION_1_2)
+                .setJournalMode(JournalMode.TRUNCATE)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
@@ -160,12 +187,12 @@ abstract class HalaqohDatabase : RoomDatabase() {
                 if (dao.countSantri() > 0) return@withTransaction
 
                 val sampleSantri = listOf(
-                    SantriEntity(name = "Ahmad Fauzan", groupNote = "Juz 30"),
-                    SantriEntity(name = "Bilal Pratama", groupNote = "Juz 2"),
-                    SantriEntity(name = "Farhan Hakim", groupNote = "Juz 1"),
-                    SantriEntity(name = "Hafiz Ramadhan", groupNote = "Juz 29"),
-                    SantriEntity(name = "Rayyan Malik", groupNote = "Juz 5"),
-                    SantriEntity(name = "Zaid Al-Ghifari", groupNote = "Juz 1")
+                    SantriEntity(name = "Ahmad Fauzan"),
+                    SantriEntity(name = "Bilal Pratama"),
+                    SantriEntity(name = "Farhan Hakim"),
+                    SantriEntity(name = "Hafiz Ramadhan"),
+                    SantriEntity(name = "Rayyan Malik"),
+                    SantriEntity(name = "Zaid Al-Ghifari")
                 )
                 val ids = dao.insertAllSantri(sampleSantri)
                 val today = DateUtils.todayIso()

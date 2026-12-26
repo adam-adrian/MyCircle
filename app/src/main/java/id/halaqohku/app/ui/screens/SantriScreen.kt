@@ -4,24 +4,24 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -41,18 +41,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.ui.components.InitialsBadge
+import id.halaqohku.app.ui.theme.dialogTextFieldColors
 import id.halaqohku.app.ui.theme.tonalTextFieldColors
 import id.halaqohku.app.ui.viewmodel.SantriUiState
 import id.halaqohku.app.util.QuranPages
@@ -66,8 +71,8 @@ fun SantriScreen(
     onOpenAddDialog: () -> Unit,
     onDismissAddDialog: () -> Unit,
     onQueryChange: (String) -> Unit,
-    onAddSantri: (name: String, groupNote: String) -> Unit,
-    onUpdateSantri: (santri: SantriEntity, name: String, groupNote: String) -> Unit,
+    onAddSantri: (name: String) -> Unit,
+    onUpdateSantri: (santri: SantriEntity, name: String) -> Unit,
     onArchiveSantri: (SantriEntity) -> Unit,
     onDeleteSantriPermanently: (SantriEntity) -> Unit,
     modifier: Modifier = Modifier
@@ -80,9 +85,13 @@ fun SantriScreen(
         label = "santriTopBarBg"
     )
 
-    var editingSantri by remember { mutableStateOf<SantriEntity?>(null) }
-    var archivingSantri by remember { mutableStateOf<SantriEntity?>(null) }
-    var permDeleteSantri by remember { mutableStateOf<SantriEntity?>(null) }
+    var editingSantriId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var archivingSantriId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var permDeleteSantriId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val editingSantri = editingSantriId?.let { id -> uiState.items.firstOrNull { it.santri.id == id }?.santri }
+    val archivingSantri = archivingSantriId?.let { id -> uiState.items.firstOrNull { it.santri.id == id }?.santri }
+    val permDeleteSantri = permDeleteSantriId?.let { id -> uiState.items.firstOrNull { it.santri.id == id }?.santri }
 
     val listItemColors = ListItemDefaults.segmentedColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -94,7 +103,6 @@ fun SantriScreen(
             .imePadding()
     ) {
         TopAppBar(
-            windowInsets = WindowInsets(0),
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = topBarBg,
                 scrolledContainerColor = topBarBg
@@ -102,8 +110,7 @@ fun SantriScreen(
             navigationIcon = {
                 IconButton(
                     onClick = onBack,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    shapes = IconButtonDefaults.shapes()
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                 }
@@ -125,8 +132,7 @@ fun SantriScreen(
             actions = {
                 IconButton(
                     onClick = onOpenAddDialog,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    shapes = IconButtonDefaults.shapes()
                 ) {
                     Icon(
                         Icons.Rounded.PersonAdd,
@@ -139,7 +145,9 @@ fun SantriScreen(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
         ) {
@@ -150,7 +158,7 @@ fun SantriScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp),
-                    placeholder = { Text("Cari nama santri atau target juz...") },
+                    placeholder = { Text("Cari nama santri...") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (uiState.query.isNotEmpty()) {
@@ -161,6 +169,7 @@ fun SantriScreen(
                     },
                     shape = CircleShape,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     colors = tonalTextFieldColors(
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -181,7 +190,8 @@ fun SantriScreen(
                         ) {
                             Text(
                                 text = if (uiState.query.isBlank()) "Belum ada santri" else "Tidak ditemukan",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
@@ -191,7 +201,8 @@ fun SantriScreen(
                                     "Coba kata kunci lain."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -201,56 +212,45 @@ fun SantriScreen(
                     items = uiState.items,
                     key = { _, item -> item.santri.id }
                 ) { index, item ->
-                    val meta = buildString {
-                        if (item.santri.groupNote.isNotBlank()) append(item.santri.groupNote)
-                        item.lastZiyadahPage?.let { page ->
-                            if (isNotEmpty()) append(" · ")
-                            append("Hal $page (J.${QuranPages.juzForPage(page)})")
-                        }
-                    }.ifBlank { "Belum ada riwayat ziyadah" }
+                    val meta = item.lastZiyadahPage?.let { page ->
+                        "Terakhir Hal $page (J.${QuranPages.juzForPage(page)})"
+                    } ?: "Belum ada riwayat ziyadah"
 
                     SegmentedListItem(
-                        selected = false,
-                        onClick = { editingSantri = item.santri },
+                        onClick = { editingSantriId = item.santri.id },
                         shapes = ListItemDefaults.segmentedShapes(
                             index = index,
                             count = uiState.items.size
                         ),
                         colors = listItemColors,
                         leadingContent = { InitialsBadge(name = item.santri.name) },
-                        supportingContent = { Text(meta, style = MaterialTheme.typography.bodySmall) },
+                        supportingContent = {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         trailingContent = {
-                            Row {
-                                IconButton(
-                                    onClick = { editingSantri = item.santri },
-                                    shapes = IconButtonDefaults.shapes(),
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Edit,
-                                        contentDescription = "Edit ${item.santri.name}",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { archivingSantri = item.santri },
-                                    shapes = IconButtonDefaults.shapes(),
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Arsipkan atau hapus ${item.santri.name}",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                            IconButton(
+                                onClick = { archivingSantriId = item.santri.id },
+                                shapes = IconButtonDefaults.shapes()
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Arsipkan atau hapus ${item.santri.name}",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         },
                         content = {
                             Text(
                                 text = item.santri.name,
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     )
@@ -263,11 +263,10 @@ fun SantriScreen(
         SantriFormDialog(
             title = "Tambah Santri",
             initialName = "",
-            initialNote = "",
             confirmLabel = "Tambah",
             onDismiss = onDismissAddDialog,
-            onConfirm = { name, note ->
-                onAddSantri(name, note)
+            onConfirm = { name ->
+                onAddSantri(name)
                 onDismissAddDialog()
             }
         )
@@ -277,12 +276,11 @@ fun SantriScreen(
         SantriFormDialog(
             title = "Edit Santri",
             initialName = santri.name,
-            initialNote = santri.groupNote,
             confirmLabel = "Simpan",
-            onDismiss = { editingSantri = null },
-            onConfirm = { name, note ->
-                onUpdateSantri(santri, name, note)
-                editingSantri = null
+            onDismiss = { editingSantriId = null },
+            onConfirm = { name ->
+                onUpdateSantri(santri, name)
+                editingSantriId = null
             }
         )
     }
@@ -290,7 +288,7 @@ fun SantriScreen(
     // Clean 2-button archive dialog; permanent delete is isolated in a separate confirmation step
     archivingSantri?.let { santri ->
         AlertDialog(
-            onDismissRequest = { archivingSantri = null },
+            onDismissRequest = { archivingSantriId = null },
             shape = MaterialTheme.shapes.extraLarge,
             title = { Text("Arsipkan ${santri.name}?") },
             text = {
@@ -298,8 +296,8 @@ fun SantriScreen(
                     Text("Santri akan disembunyikan dari daftar aktif, sementara seluruh riwayat absensi & setoran tetap aman di ekspor CSV.")
                     TextButton(
                         onClick = {
-                            archivingSantri = null
-                            permDeleteSantri = santri
+                            archivingSantriId = null
+                            permDeleteSantriId = santri.id
                         },
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
                     ) {
@@ -315,7 +313,7 @@ fun SantriScreen(
                 Button(
                     onClick = {
                         onArchiveSantri(santri)
-                        archivingSantri = null
+                        archivingSantriId = null
                     },
                     shapes = ButtonDefaults.shapes()
                 ) {
@@ -323,7 +321,7 @@ fun SantriScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { archivingSantri = null }) {
+                TextButton(onClick = { archivingSantriId = null }) {
                     Text("Batal")
                 }
             }
@@ -332,7 +330,7 @@ fun SantriScreen(
 
     permDeleteSantri?.let { santri ->
         AlertDialog(
-            onDismissRequest = { permDeleteSantri = null },
+            onDismissRequest = { permDeleteSantriId = null },
             shape = MaterialTheme.shapes.extraLarge,
             title = { Text("Hapus permanen ${santri.name}?") },
             text = {
@@ -342,7 +340,7 @@ fun SantriScreen(
                 Button(
                     onClick = {
                         onDeleteSantriPermanently(santri)
-                        permDeleteSantri = null
+                        permDeleteSantriId = null
                     },
                     shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.buttonColors(
@@ -354,7 +352,7 @@ fun SantriScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { permDeleteSantri = null }) {
+                TextButton(onClick = { permDeleteSantriId = null }) {
                     Text("Batal")
                 }
             }
@@ -367,45 +365,40 @@ fun SantriScreen(
 fun SantriFormDialog(
     title: String,
     initialName: String,
-    initialNote: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, note: String) -> Unit
+    onConfirm: (name: String) -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var note by remember { mutableStateOf(initialNote) }
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nama Santri") },
-                    placeholder = { Text("Contoh: Ahmad Fauzan") },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = tonalTextFieldColors()
-                )
-                TextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Target / Keterangan (opsional)") },
-                    placeholder = { Text("Contoh: Juz 30") },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = tonalTextFieldColors()
-                )
-            }
+            TextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Nama Santri") },
+                placeholder = { Text("Contoh: Ahmad Fauzan") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (name.trim().isNotEmpty()) onConfirm(name)
+                    }
+                ),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+                colors = dialogTextFieldColors()
+            )
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, note) },
+                onClick = { onConfirm(name) },
                 enabled = name.trim().isNotEmpty(),
                 shapes = ButtonDefaults.shapes()
             ) {

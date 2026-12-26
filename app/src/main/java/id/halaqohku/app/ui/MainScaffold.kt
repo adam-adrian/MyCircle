@@ -18,40 +18,36 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,14 +56,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.halaqohku.app.data.CsvExporter
-import id.halaqohku.app.ui.components.HalaqohDateTopAppBar
+import id.halaqohku.app.ui.components.HalaqohCalendarDialog
+import id.halaqohku.app.ui.components.HalaqohMonthTopBar
+import id.halaqohku.app.ui.components.WeekStrip
 import id.halaqohku.app.ui.screens.AbsenScreen
 import id.halaqohku.app.ui.screens.SantriFormDialog
 import id.halaqohku.app.ui.screens.SantriScreen
@@ -79,24 +80,13 @@ import id.halaqohku.app.ui.viewmodel.ExportViewModel
 import id.halaqohku.app.ui.viewmodel.HalaqohUiEvent
 import id.halaqohku.app.ui.viewmodel.HalaqohViewModel
 import id.halaqohku.app.ui.viewmodel.SantriViewModel
-import id.halaqohku.app.util.DateUtils
+import id.halaqohku.app.ui.viewmodel.SetoranEditorState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-enum class InputTab(
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
-) {
-    SETORAN(
-        label = "Setoran",
-        selectedIcon = Icons.AutoMirrored.Rounded.MenuBook,
-        unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook
-    ),
-    ABSEN(
-        label = "Absen",
-        selectedIcon = Icons.Rounded.CheckCircle,
-        unselectedIcon = Icons.Outlined.CheckCircle
-    )
+enum class InputTab(val label: String) {
+    SETORAN("Setoran"),
+    ABSEN("Absen")
 }
 
 private enum class SubScreen { NONE, SETTINGS, MANAGE_SANTRI }
@@ -108,6 +98,7 @@ fun MainScaffold(
     halaqohVm: HalaqohViewModel = viewModel(factory = factory)
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -119,23 +110,19 @@ fun MainScaffold(
     val santriState by santriVm.uiState.collectAsStateWithLifecycle()
     val exportState by exportVm.uiState.collectAsStateWithLifecycle()
 
+    // Keep last non-null editor snapshot so exit transition animates smoothly instead of flashing blank
+    var cachedEditorState by remember { mutableStateOf<SetoranEditorState?>(null) }
+    if (editorState != null) {
+        cachedEditorState = editorState
+    }
+
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { InputTab.entries.size })
     val setoranListState = rememberLazyListState()
     val absenListState = rememberLazyListState()
 
-    val isTopBarScrolled by remember {
-        derivedStateOf {
-            if (pagerState.currentPage == InputTab.SETORAN.ordinal) {
-                setoranListState.canScrollBackward
-            } else {
-                absenListState.canScrollBackward
-            }
-        }
-    }
-
     var subScreen by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     var showAddSantriDialog by rememberSaveable { mutableStateOf(false) }
-    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showCalendarDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(halaqohState.selectedDateIso) {
         exportVm.syncActiveDate(halaqohState.selectedDateIso)
@@ -156,309 +143,341 @@ fun MainScaffold(
         exportVm.completeSaveCsv(context, uri)
     }
 
-    LaunchedEffect(Unit) {
-        halaqohVm.events.collect { event ->
-            when (event) {
-                is HalaqohUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.text)
-                is HalaqohUiEvent.CopyText -> {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    if (clipboard != null) {
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Ziyadah HalaqohKu", event.text))
-                        snackbarHostState.showSnackbar(event.toastMessage)
-                    } else {
-                        snackbarHostState.showSnackbar("Clipboard tidak tersedia")
+    var snackbarJob by remember { mutableStateOf<Job?>(null) }
+    fun showSnackbarNonBlocking(
+        message: String,
+        actionLabel: String? = null,
+        duration: SnackbarDuration = SnackbarDuration.Short,
+        onAction: (() -> Unit)? = null
+    ) {
+        snackbarJob?.cancel()
+        snackbarJob = scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                duration = duration
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                onAction?.invoke()
+            }
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                halaqohVm.events.collect { event ->
+                    when (event) {
+                        is HalaqohUiEvent.ShowMessage -> showSnackbarNonBlocking(event.text)
+                        is HalaqohUiEvent.ShowUndoClearAttendance -> {
+                            showSnackbarNonBlocking(
+                                message = event.text,
+                                actionLabel = "Urungkan",
+                                duration = SnackbarDuration.Long,
+                                onAction = { halaqohVm.undoClearAttendance(event.previous) }
+                            )
+                        }
+                        is HalaqohUiEvent.CopyText -> {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Ziyadah HalaqohKu", event.text))
+                                showSnackbarNonBlocking(event.toastMessage)
+                            } else {
+                                showSnackbarNonBlocking("Clipboard tidak tersedia")
+                            }
+                        }
+                    }
+                }
+            }
+            launch {
+                santriVm.messages.collect { message ->
+                    showSnackbarNonBlocking(message)
+                }
+            }
+            launch {
+                exportVm.events.collect { event ->
+                    when (event) {
+                        is ExportEvent.ShowMessage -> showSnackbarNonBlocking(event.text)
+                        is ExportEvent.ShareReady -> {
+                            runCatching {
+                                val shareIntent = CsvExporter.createShareIntent(context, event.tempFile)
+                                context.startActivity(Intent.createChooser(shareIntent, "Bagikan ${event.fileName}"))
+                            }.onFailure {
+                                showSnackbarNonBlocking("Gagal membagikan CSV: ${it.localizedMessage}")
+                            }
+                        }
+                        is ExportEvent.LaunchSaveDocument -> {
+                            saveCsvLauncher.launch(event.suggestedFileName)
+                        }
                     }
                 }
             }
         }
     }
 
-    LaunchedEffect(Unit) {
-        santriVm.messages.collect { message ->
-            snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        exportVm.events.collect { event ->
-            when (event) {
-                is ExportEvent.ShowMessage -> snackbarHostState.showSnackbar(event.text)
-                is ExportEvent.ShareReady -> {
-                    runCatching {
-                        val shareIntent = CsvExporter.createShareIntent(context, event.tempFile)
-                        context.startActivity(Intent.createChooser(shareIntent, "Bagikan ${event.fileName}"))
-                    }.onFailure {
-                        snackbarHostState.showSnackbar("Gagal membagikan CSV: ${it.localizedMessage}")
-                    }
-                }
-                is ExportEvent.LaunchSaveDocument -> {
-                    saveCsvLauncher.launch(event.suggestedFileName)
-                }
-            }
-        }
-    }
-
-    val isMainShellVisible = !isEditorOpen && subScreen == SubScreen.NONE
-    val showSetoranFab = isMainShellVisible && pagerState.currentPage == InputTab.SETORAN.ordinal
     val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val fastSpatialFloat = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            if (isMainShellVisible) {
-                HalaqohDateTopAppBar(
-                    dateIso = halaqohState.selectedDateIso,
-                    isScrolled = isTopBarScrolled,
-                    onPrevDay = { halaqohVm.shiftDate(-1) },
-                    onNextDay = { halaqohVm.shiftDate(1) },
-                    onOpenDatePicker = { showDatePicker = true },
-                    onOpenSettings = { subScreen = SubScreen.SETTINGS }
-                )
-            }
-        },
-        floatingActionButton = {
-            AnimatedVisibility(
-                visible = showSetoranFab,
-                enter = scaleIn(fastSpatialFloat) + fadeIn(effectsSpec),
-                exit = scaleOut(fastSpatialFloat) + fadeOut(fastEffectsSpec)
-            ) {
-                ExtendedFloatingActionButton(
-                    onClick = { halaqohVm.openNewEditor() },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Input") },
-                    shape = MaterialTheme.shapes.large,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-            }
-        },
-        bottomBar = {
-            if (isMainShellVisible) {
-                ShortNavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    InputTab.entries.forEachIndexed { index, tab ->
-                        val selected = pagerState.currentPage == index
-                        ShortNavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                scope.launch { pagerState.animateScrollToPage(index) }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = null
-                                )
-                            },
-                            label = { Text(tab.label) },
-                            colors = ShortNavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                selectedIndicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            val routeKey = when {
-                isEditorOpen -> "editor"
-                subScreen == SubScreen.MANAGE_SANTRI -> "manage_santri"
-                subScreen == SubScreen.SETTINGS -> "settings"
-                else -> "main"
-            }
-
-            AnimatedContent(
-                targetState = routeKey,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 720.dp),
-                transitionSpec = {
-                    when {
-                        targetState == "editor" -> {
-                            (fadeIn(effectsSpec) + slideInVertically(spatialSpec) { it / 12 }) togetherWith
-                                fadeOut(fastEffectsSpec)
-                        }
-                        initialState == "editor" -> {
-                            fadeIn(effectsSpec) togetherWith
-                                (fadeOut(fastEffectsSpec) + slideOutVertically(spatialSpec) { it / 12 })
-                        }
-                        initialState == "main" -> {
-                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { it / 10 }) togetherWith
-                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { -it / 10 })
-                        }
-                        targetState == "main" -> {
-                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { -it / 10 }) togetherWith
-                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { it / 10 })
-                        }
-                        targetState == "manage_santri" -> {
-                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { it / 10 }) togetherWith
-                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { -it / 10 })
-                        }
-                        else -> {
-                            (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { -it / 10 }) togetherWith
-                                (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { it / 10 })
-                        }
-                    }
-                },
-                label = "routeTransition"
-            ) { route ->
-                when (route) {
-                    "editor" -> {
-                        val ed = editorState
-                        if (ed != null) {
-                            SetoranEditorScreen(
-                                editorState = ed,
-                                santriList = halaqohState.santriList,
-                                onClose = halaqohVm::closeEditor,
-                                onSave = halaqohVm::saveEditorEntry,
-                                onDelete = halaqohVm::deleteEditorEntry,
-                                onSantriChange = halaqohVm::onEditorSantriChange,
-                                onToggleSection = halaqohVm::toggleEditorSection,
-                                onZiyadahStartInput = halaqohVm::onZiyadahStartInput,
-                                onZiyadahEndInput = halaqohVm::onZiyadahEndInput,
-                                onStepZiyadahStart = halaqohVm::stepZiyadahStart,
-                                onStepZiyadahEnd = halaqohVm::stepZiyadahEnd,
-                                onClearZiyadah = halaqohVm::clearEditorZiyadah,
-                                onStepMurojaahPages = halaqohVm::stepMurojaahPages,
-                                onStepMurojaahReps = halaqohVm::stepMurojaahReps,
-                                onToggleMurojaahPreset = halaqohVm::toggleMurojaahPreset,
-                                onClearMurojaah = halaqohVm::clearEditorMurojaah,
-                                onToggleWirid = halaqohVm::toggleEditorWirid,
-                                onClearWirid = halaqohVm::clearEditorWirid,
-                                onNoteInput = halaqohVm::onEditorNoteInput,
-                                onClearNote = halaqohVm::clearEditorNote
-                            )
-                        }
-                    }
-
-                    "settings" -> {
-                        SettingsScreen(
-                            santriCount = santriState.totalCount,
-                            activeDateIso = halaqohState.selectedDateIso,
-                            appSettings = halaqohState.settings,
-                            exportState = exportState,
-                            onBack = { subScreen = SubScreen.NONE },
-                            onOpenManageSantri = { subScreen = SubScreen.MANAGE_SANTRI },
-                            onOpenAddSantri = { showAddSantriDialog = true },
-                            onRenameSession = halaqohVm::renameSession,
-                            onSelectExportRange = exportVm::selectRange,
-                            onSaveCsv = exportVm::requestSaveCsv,
-                            onShareCsv = { kind -> exportVm.requestShareCsv(context, kind) },
-                            onCopyWaLog = halaqohVm::copyDailyZiyadahWaFormat,
-                            onSelectThemeMode = halaqohVm::setThemeMode,
-                            onClearAllRecords = exportVm::clearAllRecords
-                        )
-                    }
-
-                    "manage_santri" -> {
-                        SantriScreen(
-                            uiState = santriState,
-                            showAddDialog = showAddSantriDialog,
-                            onBack = { subScreen = SubScreen.SETTINGS },
-                            onOpenAddDialog = { showAddSantriDialog = true },
-                            onDismissAddDialog = { showAddSantriDialog = false },
-                            onQueryChange = santriVm::updateQuery,
-                            onAddSantri = santriVm::addSantri,
-                            onUpdateSantri = santriVm::updateSantri,
-                            onArchiveSantri = santriVm::archiveSantri,
-                            onDeleteSantriPermanently = santriVm::deleteSantriPermanently
-                        )
-                    }
-
-                    else -> {
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize()
-                        ) { page ->
-                            when (InputTab.entries[page]) {
-                                InputTab.SETORAN -> SetoranScreen(
-                                    uiState = halaqohState,
-                                    onEditEntry = halaqohVm::openEditEditor,
-                                    onNewInput = halaqohVm::openNewEditor,
-                                    listState = setoranListState
-                                )
-
-                                InputTab.ABSEN -> AbsenScreen(
-                                    uiState = halaqohState,
-                                    onSelectSession = halaqohVm::selectSession,
-                                    onToggleAttendance = halaqohVm::toggleAttendance,
-                                    onOpenSettings = { subScreen = SubScreen.SETTINGS },
-                                    listState = absenListState
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    val routeKey = when {
+        isEditorOpen -> "editor"
+        subScreen == SubScreen.MANAGE_SANTRI -> "manage_santri"
+        subScreen == SubScreen.SETTINGS -> "settings"
+        else -> "main"
     }
 
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = DateUtils.isoToUtcMillis(halaqohState.selectedDateIso)
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            shape = MaterialTheme.shapes.extraLarge,
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            halaqohVm.selectDateIso(DateUtils.utcMillisToIso(millis))
-                        }
-                        showDatePicker = false
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        AnimatedContent(
+            targetState = routeKey,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                when {
+                    targetState == "editor" -> {
+                        (fadeIn(effectsSpec) + slideInVertically(spatialSpec) { it / 12 }) togetherWith
+                            fadeOut(fastEffectsSpec)
                     }
-                ) {
-                    Text("Pilih")
+                    initialState == "editor" -> {
+                        fadeIn(effectsSpec) togetherWith
+                            (fadeOut(fastEffectsSpec) + slideOutVertically(spatialSpec) { it / 12 })
+                    }
+                    initialState == "main" -> {
+                        (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { it / 10 }) togetherWith
+                            (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { -it / 10 })
+                    }
+                    targetState == "main" -> {
+                        (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { -it / 10 }) togetherWith
+                            (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { it / 10 })
+                    }
+                    targetState == "manage_santri" -> {
+                        (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { it / 10 }) togetherWith
+                            (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { -it / 10 })
+                    }
+                    else -> {
+                        (fadeIn(effectsSpec) + slideInHorizontally(spatialSpec) { -it / 10 }) togetherWith
+                            (fadeOut(fastEffectsSpec) + slideOutHorizontally(spatialSpec) { it / 10 })
+                    }
                 }
             },
-            dismissButton = {
-                Row {
-                    if (halaqohState.selectedDateIso != DateUtils.todayIso()) {
-                        TextButton(
-                            onClick = {
-                                halaqohVm.selectToday()
-                                showDatePicker = false
-                            }
-                        ) {
-                            Text("Hari ini")
-                        }
+            label = "routeTransition"
+        ) { route ->
+            when (route) {
+                "editor" -> {
+                    val ed = editorState ?: cachedEditorState
+                    if (ed != null) {
+                        SetoranEditorScreen(
+                            editorState = ed,
+                            santriList = halaqohState.santriList,
+                            santriDailyBadges = halaqohState.santriDailyBadges,
+                            onClose = halaqohVm::closeEditor,
+                            onSave = { halaqohVm.saveEditor(advanceToNext = false) },
+                            onSaveAndNext = { halaqohVm.saveEditor(advanceToNext = true) },
+                            onDelete = halaqohVm::deleteEditorRecord,
+                            onSantriChange = halaqohVm::onEditorSantriChange,
+                            onZiyadahStartInput = halaqohVm::onZiyadahStartInput,
+                            onZiyadahEndInput = halaqohVm::onZiyadahEndInput,
+                            onStepZiyadahStart = halaqohVm::stepZiyadahStart,
+                            onStepZiyadahEnd = halaqohVm::stepZiyadahEnd,
+                            onApplyZiyadahQuickDelta = halaqohVm::applyZiyadahQuickDelta,
+                            onClearZiyadahInput = halaqohVm::clearZiyadahInput,
+                            onCommitZiyadahSession = halaqohVm::commitZiyadahSession,
+                            onToggleEditZiyadahSession = halaqohVm::toggleEditZiyadahSession,
+                            onDeleteEditingZiyadahSession = halaqohVm::deleteEditingZiyadahSession,
+                            onToggleExtraPanel = halaqohVm::toggleExtraPanel,
+                            onStepMurojaahPages = halaqohVm::stepMurojaahPages,
+                            onStepMurojaahReps = halaqohVm::stepMurojaahReps,
+                            onToggleMurojaahPreset = halaqohVm::toggleMurojaahPreset,
+                            onClearMurojaah = halaqohVm::clearEditorMurojaah,
+                            onToggleWirid = halaqohVm::toggleEditorWirid,
+                            onClearWirid = halaqohVm::clearEditorWirid,
+                            onNoteInput = halaqohVm::onEditorNoteInput,
+                            onAppendNoteTag = halaqohVm::appendNoteQuickTag,
+                            onClearNote = halaqohVm::clearEditorNote
+                        )
                     }
-                    TextButton(onClick = { showDatePicker = false }) {
-                        Text("Batal")
+                }
+
+                "settings" -> {
+                    SettingsScreen(
+                        santriCount = santriState.totalCount,
+                        activeDateIso = halaqohState.selectedDateIso,
+                        appSettings = halaqohState.settings,
+                        exportState = exportState,
+                        onBack = { subScreen = SubScreen.NONE },
+                        onOpenManageSantri = { subScreen = SubScreen.MANAGE_SANTRI },
+                        onOpenAddSantri = { showAddSantriDialog = true },
+                        onRenameSession = halaqohVm::renameSession,
+                        onSelectExportRange = exportVm::selectRange,
+                        onSaveCsv = exportVm::requestSaveCsv,
+                        onShareCsv = { kind -> exportVm.requestShareCsv(context, kind) },
+                        onCopyWaLog = halaqohVm::copyDailyZiyadahWaFormat,
+                        onSelectThemeMode = halaqohVm::setThemeMode,
+                        onClearAllRecords = exportVm::clearAllRecords
+                    )
+                }
+
+                "manage_santri" -> {
+                    SantriScreen(
+                        uiState = santriState,
+                        showAddDialog = showAddSantriDialog,
+                        onBack = { subScreen = SubScreen.SETTINGS },
+                        onOpenAddDialog = { showAddSantriDialog = true },
+                        onDismissAddDialog = { showAddSantriDialog = false },
+                        onQueryChange = santriVm::updateQuery,
+                        onAddSantri = { name -> santriVm.addSantri(name, "") },
+                        onUpdateSantri = { santri, name -> santriVm.updateSantri(santri, name, santri.groupNote) },
+                        onArchiveSantri = santriVm::archiveSantri,
+                        onDeleteSantriPermanently = santriVm::deleteSantriPermanently
+                    )
+                }
+
+                else -> {
+                    val isAbsenTab = pagerState.currentPage == InputTab.ABSEN.ordinal
+                    val showSetoranFab = !isAbsenTab
+
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = MaterialTheme.colorScheme.background,
+                        topBar = {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.background)
+                            ) {
+                                HalaqohMonthTopBar(
+                                    dateIso = halaqohState.selectedDateIso,
+                                    onOpenCalendar = {
+                                        halaqohVm.syncCalendarMonthToSelectedDate()
+                                        showCalendarDialog = true
+                                    },
+                                    onJumpToday = halaqohVm::selectToday,
+                                    onOpenSettings = { subScreen = SubScreen.SETTINGS }
+                                )
+                                WeekStrip(
+                                    selectedDateIso = halaqohState.selectedDateIso,
+                                    calendarWindow = halaqohState.calendarWindow,
+                                    forAbsen = isAbsenTab,
+                                    onSelectDate = halaqohVm::selectDateIso
+                                )
+                                PrimaryTabRow(
+                                    selectedTabIndex = pagerState.currentPage,
+                                    containerColor = MaterialTheme.colorScheme.background,
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                    divider = {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                ) {
+                                    InputTab.entries.forEachIndexed { index, tab ->
+                                        val selected = pagerState.currentPage == index
+                                        Tab(
+                                            selected = selected,
+                                            onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                                            selectedContentColor = MaterialTheme.colorScheme.primary,
+                                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = {
+                                                Text(
+                                                    text = tab.label,
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        floatingActionButton = {
+                            AnimatedVisibility(
+                                visible = showSetoranFab,
+                                enter = scaleIn(fastSpatialFloat) + fadeIn(effectsSpec),
+                                exit = scaleOut(fastEffectsSpec) + fadeOut(fastEffectsSpec)
+                            ) {
+                                ExtendedFloatingActionButton(
+                                    onClick = { halaqohVm.openDailyEditor() },
+                                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                                    text = { Text("Input", fontWeight = FontWeight.Bold) },
+                                    shape = MaterialTheme.shapes.large,
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .consumeWindowInsets(innerPadding),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 720.dp)
+                            ) { page ->
+                                when (InputTab.entries[page]) {
+                                    InputTab.SETORAN -> SetoranScreen(
+                                        uiState = halaqohState,
+                                        onOpenSantriDaily = { santriId -> halaqohVm.openDailyEditor(santriId) },
+                                        onUnsetFullHoliday = { halaqohVm.setFullDayHoliday(isHoliday = false) },
+                                        onOpenSettings = { subScreen = SubScreen.SETTINGS },
+                                        listState = setoranListState
+                                    )
+
+                                    InputTab.ABSEN -> AbsenScreen(
+                                        uiState = halaqohState,
+                                        onSelectSession = halaqohVm::selectSession,
+                                        onToggleAttendance = halaqohVm::toggleAttendance,
+                                        onMarkAllPresent = halaqohVm::markAllUnmarkedPresent,
+                                        onMarkSessionHoliday = halaqohVm::setSessionHoliday,
+                                        onClearSessionAttendance = halaqohVm::clearCurrentSessionAttendance,
+                                        onOpenSettings = { subScreen = SubScreen.SETTINGS },
+                                        listState = absenListState
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        ) {
-            DatePicker(state = datePickerState)
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (routeKey == "main" && pagerState.currentPage == InputTab.SETORAN.ordinal) 76.dp else 12.dp)
+        )
+    }
+
+    if (showCalendarDialog) {
+        HalaqohCalendarDialog(
+            selectedDateIso = halaqohState.selectedDateIso,
+            calendarWindow = halaqohState.calendarWindow,
+            forAbsen = pagerState.currentPage == InputTab.ABSEN.ordinal,
+            onSelectDate = halaqohVm::selectDateIso,
+            onShiftMonth = halaqohVm::shiftCalendarMonth,
+            onJumpToday = halaqohVm::selectToday,
+            onToggleFullHoliday = { iso, nextHoliday -> halaqohVm.setFullDayHoliday(iso, nextHoliday) },
+            onDismiss = { showCalendarDialog = false }
+        )
     }
 
     if (showAddSantriDialog && subScreen != SubScreen.MANAGE_SANTRI) {
         SantriFormDialog(
             title = "Tambah Santri",
             initialName = "",
-            initialNote = "",
             confirmLabel = "Tambah",
             onDismiss = { showAddSantriDialog = false },
-            onConfirm = { name, note ->
-                santriVm.addSantri(name, note)
+            onConfirm = { name ->
+                santriVm.addSantri(name, "")
                 showAddSantriDialog = false
             }
         )

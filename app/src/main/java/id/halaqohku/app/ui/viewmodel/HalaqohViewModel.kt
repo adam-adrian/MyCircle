@@ -7,11 +7,15 @@ import id.halaqohku.app.data.AppPreferences
 import id.halaqohku.app.data.AppSettings
 import id.halaqohku.app.data.HalaqohRepository
 import id.halaqohku.app.data.ThemeMode
+import id.halaqohku.app.data.ZiyadahSessionItem
+import id.halaqohku.app.data.db.AttendanceEntity
 import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.data.db.SetoranEntryEntity
 import id.halaqohku.app.util.DateUtils
 import id.halaqohku.app.util.QuranPages
+import java.time.YearMonth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,26 +29,35 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class EditorSection { ZIYADAH, MUROJAAH, WIRID, NOTE }
+enum class DailyExtraPanel { MUROJAAH, WIRID, NOTE }
+
+enum class DayStatusGlyph(val symbol: String) {
+    FILLED("●"),
+    HALF_HOLIDAY("½"),
+    FULL_HOLIDAY("–"),
+    EMPTY("○")
+}
 
 data class SetoranEditorState(
-    val entryId: Long? = null,
     val santriId: Long,
+    val santriNameFallback: String = "",
     val dateIso: String,
+    val hadExisting: Boolean = false,
+    val ziyadahSessions: List<ZiyadahSessionItem> = emptyList(),
+    val editingSessionIndex: Int? = null,
     val zStartText: String = "",
     val zEndText: String = "",
+    val isZiyadahDraft: Boolean = true,
+    val draftHint: String = "",
     val mPages: Int = 0,
     val mReps: Int = 0,
     val wiridJuz: List<Int> = emptyList(),
     val note: String = "",
-    val expanded: Set<EditorSection> = emptySet(), // All collapsed by default
+    val openPanel: DailyExtraPanel? = null,
     val isSaving: Boolean = false,
     val isDirty: Boolean = false,
-    val isAutoZiyadahPrefill: Boolean = false,
     val validationError: String? = null
-) {
-    val isEditMode: Boolean get() = entryId != null && entryId > 0L
-}
+)
 
 data class SessionCounts(
     val hadir: Int = 0,
@@ -54,25 +67,83 @@ data class SessionCounts(
     val unmarked: Int = 0
 )
 
-data class SetoranListRow(
-    val entry: SetoranEntryEntity,
-    val santriName: String
-)
+data class TodoSantriRow(
+    val santri: SantriEntity,
+    val daysSinceLastSetoran: Long? // null = never submitted before/on selectedDate
+) {
+    val isUrgent: Boolean get() = daysSinceLastSetoran != null && daysSinceLastSetoran >= 3L
+}
+
+data class DoneSantriDailyRow(
+    val santriId: Long,
+    val santriName: String,
+    val isArchived: Boolean,
+    val ziyadahSessions: List<ZiyadahSessionItem>,
+    val mPages: Int,
+    val mReps: Int,
+    val wiridJuz: List<Int>,
+    val note: String,
+    val lastTimeLabel: String
+) {
+    val hasMurojaah: Boolean get() = mPages > 0 && mReps > 0
+    val totalZiyadahPages: Int get() = ziyadahSessions.sumOf { it.zCount }
+    val totalMurojaahPages: Int get() = if (hasMurojaah) mPages * mReps else 0
+}
+
+data class CalendarWindowData(
+    val month: YearMonth = DateUtils.yearMonthOf(DateUtils.todayIso()),
+    val setoranDates: Set<String> = emptySet(),
+    val attendanceDates: Set<String> = emptySet(),
+    val holidaysByDate: Map<String, Set<Int>> = emptyMap()
+) {
+    fun isSessionHoliday(dateIso: String, session: Int): Boolean =
+        holidaysByDate[dateIso]?.contains(session) == true
+
+    fun isFullHoliday(dateIso: String): Boolean =
+        isSessionHoliday(dateIso, 1) && isSessionHoliday(dateIso, 2)
+
+    fun isHalfHoliday(dateIso: String): Boolean =
+        isSessionHoliday(dateIso, 1) != isSessionHoliday(dateIso, 2)
+
+    fun statusForDate(dateIso: String, forAbsen: Boolean): DayStatusGlyph {
+        if (isFullHoliday(dateIso)) return DayStatusGlyph.FULL_HOLIDAY
+        if (forAbsen) {
+            if (isHalfHoliday(dateIso)) return DayStatusGlyph.HALF_HOLIDAY
+            return if (dateIso in attendanceDates) DayStatusGlyph.FILLED else DayStatusGlyph.EMPTY
+        }
+        return if (dateIso in setoranDates) DayStatusGlyph.FILLED else DayStatusGlyph.EMPTY
+    }
+}
 
 data class HalaqohUiState(
     val selectedDateIso: String = DateUtils.todayIso(),
     val selectedSession: Int = 1,
     val settings: AppSettings = AppSettings(),
     val santriList: List<SantriEntity> = emptyList(),
-    val setoranRows: List<SetoranListRow> = emptyList(),
+    val allSantriNames: Map<Long, String> = emptyMap(),
+    val todoSantri: List<TodoSantriRow> = emptyList(),
+    val doneSantri: List<DoneSantriDailyRow> = emptyList(),
+    val santriDailyBadges: Map<Long, String> = emptyMap(),
+    val recordedActiveSantriCount: Int = 0,
+    val totalZiyadahSessions: Int = 0,
+    val totalZiyadahPages: Int = 0,
+    val totalMurojaahPages: Int = 0,
     val attendanceForSession: Map<Long, AttendanceStatus> = emptyMap(),
     val sessionCounts: SessionCounts = SessionCounts(),
     val latestZiyadahMap: Map<Long, Int> = emptyMap(),
+    val calendarWindow: CalendarWindowData = CalendarWindowData(),
     val isLoading: Boolean = true
-)
+) {
+    val isFullHoliday: Boolean get() = calendarWindow.isFullHoliday(selectedDateIso)
+    fun isSessionHoliday(session: Int): Boolean = calendarWindow.isSessionHoliday(selectedDateIso, session)
+}
 
 sealed interface HalaqohUiEvent {
     data class ShowMessage(val text: String) : HalaqohUiEvent
+    data class ShowUndoClearAttendance(
+        val text: String,
+        val previous: List<AttendanceEntity>
+    ) : HalaqohUiEvent
     data class CopyText(val text: String, val toastMessage: String) : HalaqohUiEvent
 }
 
@@ -89,6 +160,7 @@ class HalaqohViewModel(
     private val selectedSession = MutableStateFlow(
         savedStateHandle.get<Int>(KEY_SELECTED_SESSION)?.takeIf { it == 1 || it == 2 } ?: 1
     )
+    private val calendarMonth = MutableStateFlow(DateUtils.yearMonthOf(selectedDate.value))
 
     private val _editorState = MutableStateFlow(restoreEditorState())
     val editorState: StateFlow<SetoranEditorState?> = _editorState.asStateFlow()
@@ -98,26 +170,97 @@ class HalaqohViewModel(
 
     private val attendanceForDate = selectedDate.flatMapLatest { repository.observeAttendanceForDate(it) }
     private val setoranForDate = selectedDate.flatMapLatest { repository.observeSetoranForDate(it) }
+    private val lastSetoranDateMap = selectedDate.flatMapLatest { repository.observeLastSetoranDatePerSantri(it) }
+    private val latestZiyadahUpTo = selectedDate.flatMapLatest { repository.observeLatestZiyadahUpTo(it) }
+
+    private val calendarWindowFlow = calendarMonth.flatMapLatest { ym ->
+        val (startIso, endIso) = DateUtils.monthWindowRange(ym)
+        combine(
+            repository.observeSetoranDatesInRange(startIso, endIso),
+            repository.observeAttendanceDatesInRange(startIso, endIso),
+            repository.observeHolidaysInRange(startIso, endIso)
+        ) { setDates, attDates, holidays ->
+            val holidayMap = holidays.groupBy({ it.dateIso }, { it.session })
+                .mapValues { it.value.toSet() }
+            CalendarWindowData(
+                month = ym,
+                setoranDates = setDates.toSet(),
+                attendanceDates = attDates.toSet(),
+                holidaysByDate = holidayMap
+            )
+        }
+    }
+
+    private val dateDataFlow = combine(
+        attendanceForDate,
+        setoranForDate,
+        lastSetoranDateMap,
+        latestZiyadahUpTo,
+        calendarWindowFlow
+    ) { att, set, lastDates, latestZ, calWindow ->
+        DateCombinedData(att, set, lastDates, latestZ, calWindow)
+    }
 
     val uiState: StateFlow<HalaqohUiState> = combine(
         selectedDate,
         selectedSession,
         preferences.settings,
         repository.observeSantri(),
-        combine(attendanceForDate, setoranForDate, repository.observeLatestZiyadah()) { att, set, latest ->
-            Triple(att, set, latest)
-        }
-    ) { dateIso, session, settings, santriList, (attendanceList, setoranList, latestList) ->
-        val nameMap = santriList.associate { it.id to it.name }
-        val latestMap = latestList.associate { it.santriId to it.zEnd }
-        val setoranRows = setoranList.map { entry ->
-            SetoranListRow(
-                entry = entry,
-                santriName = nameMap[entry.santriId] ?: "Santri"
+        repository.observeAllSantriSummary(),
+        dateDataFlow
+    ) { arr ->
+        @Suppress("UNCHECKED_CAST")
+        val dateIso = arr[0] as String
+        val session = arr[1] as Int
+        val settings = arr[2] as AppSettings
+        @Suppress("UNCHECKED_CAST")
+        val santriList = arr[3] as List<SantriEntity>
+        @Suppress("UNCHECKED_CAST")
+        val allSantriSummary = arr[4] as List<id.halaqohku.app.data.db.SantriIdName>
+        val dateData = arr[5] as DateCombinedData
+
+        val allNameMap = allSantriSummary.associate { it.id to it.name }
+        val activeIdSet = santriList.map { it.id }.toSet()
+        val latestMap = dateData.latestZiyadah.associate { it.santriId to it.zEnd }
+        val lastDateBySantri = dateData.lastSetoranDates.associate { it.santriId to it.lastDateIso }
+
+        val groupedEntries = dateData.setoranList.groupBy { it.santriId }
+
+        val doneRows = groupedEntries.map { (santriId, entries) ->
+            aggregateDailyRow(
+                santriId = santriId,
+                santriName = allNameMap[santriId] ?: "Santri",
+                isArchived = santriId !in activeIdSet,
+                entries = entries
             )
+        }.sortedWith(
+            compareByDescending<DoneSantriDailyRow> { it.lastTimeLabel }
+                .thenBy { it.santriName.lowercase() }
+        )
+
+        val doneIds = groupedEntries.keys
+        val todoRows = santriList
+            .filter { it.id !in doneIds }
+            .map { santri ->
+                val lastIso = lastDateBySantri[santri.id]
+                val daysAgo = lastIso?.let { DateUtils.daysBetween(it, dateIso).coerceAtLeast(1L) }
+                TodoSantriRow(santri = santri, daysSinceLastSetoran = daysAgo)
+            }
+            .sortedWith(
+                compareByDescending<TodoSantriRow> { it.daysSinceLastSetoran ?: Long.MAX_VALUE }
+                    .thenBy { it.santri.name.lowercase() }
+            )
+
+        val dailyBadges = doneRows.associate { row ->
+            val label = if (row.ziyadahSessions.isNotEmpty()) {
+                "${row.ziyadahSessions.size}× Z hari ini"
+            } else {
+                "tercatat"
+            }
+            row.santriId to label
         }
 
-        val attMap = attendanceList
+        val attMap = dateData.attendanceList
             .filter { it.session == session }
             .associate { it.santriId to it.status }
 
@@ -141,10 +284,18 @@ class HalaqohViewModel(
             selectedSession = session,
             settings = settings,
             santriList = santriList,
-            setoranRows = setoranRows,
+            allSantriNames = allNameMap,
+            todoSantri = todoRows,
+            doneSantri = doneRows,
+            santriDailyBadges = dailyBadges,
+            recordedActiveSantriCount = doneRows.count { !it.isArchived },
+            totalZiyadahSessions = doneRows.sumOf { it.ziyadahSessions.size },
+            totalZiyadahPages = doneRows.sumOf { it.totalZiyadahPages },
+            totalMurojaahPages = doneRows.sumOf { it.totalMurojaahPages },
             attendanceForSession = attMap,
             sessionCounts = SessionCounts(h, s, i, a, u),
             latestZiyadahMap = latestMap,
+            calendarWindow = dateData.calendarWindow,
             isLoading = false
         )
     }.stateIn(
@@ -156,21 +307,34 @@ class HalaqohViewModel(
         )
     )
 
-    fun shiftDate(deltaDays: Long) {
-        updateSelectedDate(DateUtils.shiftDays(selectedDate.value, deltaDays))
-    }
+    private data class DateCombinedData(
+        val attendanceList: List<AttendanceEntity>,
+        val setoranList: List<SetoranEntryEntity>,
+        val lastSetoranDates: List<id.halaqohku.app.data.db.LastSetoranDateInfo>,
+        val latestZiyadah: List<id.halaqohku.app.data.db.LastZiyadahInfo>,
+        val calendarWindow: CalendarWindowData
+    )
 
     fun selectDateIso(dateIso: String) {
-        updateSelectedDate(dateIso)
+        selectedDate.value = dateIso
+        calendarMonth.value = DateUtils.yearMonthOf(dateIso)
+        savedStateHandle[KEY_SELECTED_DATE] = dateIso
     }
 
     fun selectToday() {
-        updateSelectedDate(DateUtils.todayIso())
+        val today = DateUtils.todayIso()
+        selectDateIso(today)
+        viewModelScope.launch {
+            _events.send(HalaqohUiEvent.ShowMessage("Kembali ke ${DateUtils.formatDisplayDate(today)}"))
+        }
     }
 
-    private fun updateSelectedDate(iso: String) {
-        selectedDate.value = iso
-        savedStateHandle[KEY_SELECTED_DATE] = iso
+    fun shiftCalendarMonth(deltaMonths: Long) {
+        calendarMonth.value = calendarMonth.value.plusMonths(deltaMonths)
+    }
+
+    fun syncCalendarMonthToSelectedDate() {
+        calendarMonth.value = DateUtils.yearMonthOf(selectedDate.value)
     }
 
     fun selectSession(session: Int) {
@@ -183,7 +347,104 @@ class HalaqohViewModel(
         val dateIso = selectedDate.value
         val session = selectedSession.value
         viewModelScope.launch {
-            repository.toggleAttendanceAtomic(santriId, dateIso, session, status)
+            runCatching {
+                repository.toggleAttendanceAtomic(santriId, dateIso, session, status)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _events.send(HalaqohUiEvent.ShowMessage("Gagal menyimpan absen: ${err.localizedMessage}"))
+            }
+        }
+    }
+
+    fun markAllUnmarkedPresent() {
+        val state = uiState.value
+        val dateIso = selectedDate.value
+        val session = selectedSession.value
+        val activeIds = state.santriList.map { it.id }
+        if (activeIds.isEmpty()) return
+        val sessionName = state.settings.nameForSession(session)
+        viewModelScope.launch {
+            runCatching {
+                repository.markUnmarkedPresent(activeIds, dateIso, session)
+            }.onSuccess { count ->
+                val msg = if (count > 0) {
+                    "$count santri ditandai Hadir ($sessionName)"
+                } else {
+                    "Semua santri sudah tercatat ($sessionName)"
+                }
+                _events.send(HalaqohUiEvent.ShowMessage(msg))
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _events.send(HalaqohUiEvent.ShowMessage("Gagal menandai hadir: ${err.localizedMessage}"))
+            }
+        }
+    }
+
+    fun clearCurrentSessionAttendance() {
+        val state = uiState.value
+        val dateIso = selectedDate.value
+        val session = selectedSession.value
+        val sessionName = state.settings.nameForSession(session)
+        viewModelScope.launch {
+            runCatching {
+                repository.clearSessionAttendance(dateIso, session)
+            }.onSuccess { previous ->
+                if (previous.isEmpty()) {
+                    _events.send(HalaqohUiEvent.ShowMessage("Absen $sessionName sudah kosong"))
+                } else {
+                    _events.send(
+                        HalaqohUiEvent.ShowUndoClearAttendance(
+                            text = "Absen $sessionName dikosongkan",
+                            previous = previous
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _events.send(HalaqohUiEvent.ShowMessage("Gagal mengosongkan absen: ${err.localizedMessage}"))
+            }
+        }
+    }
+
+    fun undoClearAttendance(previous: List<AttendanceEntity>) {
+        viewModelScope.launch {
+            runCatching {
+                repository.restoreSessionAttendance(previous)
+            }.onSuccess {
+                _events.send(HalaqohUiEvent.ShowMessage("Absen dipulihkan"))
+            }
+        }
+    }
+
+    fun setSessionHoliday(session: Int, isHoliday: Boolean) {
+        val dateIso = selectedDate.value
+        val sessionName = uiState.value.settings.nameForSession(session)
+        viewModelScope.launch {
+            runCatching {
+                repository.setSessionHoliday(dateIso, session, isHoliday)
+            }.onSuccess {
+                val msg = if (isHoliday) {
+                    "$sessionName ditandai libur (½)"
+                } else {
+                    "$sessionName diaktifkan kembali"
+                }
+                _events.send(HalaqohUiEvent.ShowMessage(msg))
+            }
+        }
+    }
+
+    fun setFullDayHoliday(dateIso: String = selectedDate.value, isHoliday: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                repository.setFullDayHoliday(dateIso, isHoliday)
+            }.onSuccess {
+                val msg = if (isHoliday) {
+                    "Halaqoh diliburkan seharian (–)"
+                } else {
+                    "Halaqoh diaktifkan kembali"
+                }
+                _events.send(HalaqohUiEvent.ShowMessage(msg))
+            }
         }
     }
 
@@ -202,148 +463,115 @@ class HalaqohViewModel(
         preferences.updateThemeMode(mode)
     }
 
-    // --- Editor (single source of truth persisted in SavedStateHandle) ---
-    private fun setEditor(state: SetoranEditorState?) {
-        _editorState.value = state
-        persistEditorState(state)
-    }
+    // --- Catatan Harian 1 Santri Editor (Draft-first Ziyadah + 1x/day extras) ---
 
-    private fun updateEditor(transform: (SetoranEditorState) -> SetoranEditorState) {
-        val next = _editorState.value?.let(transform) ?: return
-        setEditor(next)
-    }
-
-    private fun persistEditorState(state: SetoranEditorState?) {
-        savedStateHandle[KEY_ED_OPEN] = state != null
-        if (state == null) return
-        savedStateHandle[KEY_ED_ENTRY_ID] = state.entryId ?: -1L
-        savedStateHandle[KEY_ED_SANTRI_ID] = state.santriId
-        savedStateHandle[KEY_ED_DATE] = state.dateIso
-        savedStateHandle[KEY_ED_Z_START] = state.zStartText
-        savedStateHandle[KEY_ED_Z_END] = state.zEndText
-        savedStateHandle[KEY_ED_M_PAGES] = state.mPages
-        savedStateHandle[KEY_ED_M_REPS] = state.mReps
-        savedStateHandle[KEY_ED_WIRID] = state.wiridJuz.joinToString(",")
-        savedStateHandle[KEY_ED_NOTE] = state.note
-        savedStateHandle[KEY_ED_EXPANDED] = state.expanded.joinToString(",") { it.name }
-        savedStateHandle[KEY_ED_DIRTY] = state.isDirty
-        savedStateHandle[KEY_ED_AUTO_Z] = state.isAutoZiyadahPrefill
-    }
-
-    private fun restoreEditorState(): SetoranEditorState? {
-        if (savedStateHandle.get<Boolean>(KEY_ED_OPEN) != true) return null
-        val santriId = savedStateHandle.get<Long>(KEY_ED_SANTRI_ID) ?: return null
-        val dateIso = savedStateHandle.get<String>(KEY_ED_DATE) ?: return null
-        val rawEntryId = savedStateHandle.get<Long>(KEY_ED_ENTRY_ID) ?: -1L
-        val wirid = QuranPages.parseWiridJuz(savedStateHandle.get<String>(KEY_ED_WIRID))
-        val expandedNames = savedStateHandle.get<String>(KEY_ED_EXPANDED).orEmpty()
-        val expanded = expandedNames.split(",")
-            .mapNotNull { name -> EditorSection.entries.firstOrNull { it.name == name } }
-            .toSet()
-        return SetoranEditorState(
-            entryId = rawEntryId.takeIf { it > 0L },
-            santriId = santriId,
-            dateIso = dateIso,
-            zStartText = savedStateHandle.get<String>(KEY_ED_Z_START).orEmpty(),
-            zEndText = savedStateHandle.get<String>(KEY_ED_Z_END).orEmpty(),
-            mPages = savedStateHandle.get<Int>(KEY_ED_M_PAGES) ?: 0,
-            mReps = savedStateHandle.get<Int>(KEY_ED_M_REPS) ?: 0,
-            wiridJuz = wirid,
-            note = savedStateHandle.get<String>(KEY_ED_NOTE).orEmpty(),
-            expanded = expanded,
-            isSaving = false,
-            isDirty = savedStateHandle.get<Boolean>(KEY_ED_DIRTY) ?: false,
-            isAutoZiyadahPrefill = savedStateHandle.get<Boolean>(KEY_ED_AUTO_Z) ?: false
-        )
-    }
-
-    fun openNewEditor() {
+    fun openDailyEditor(santriId: Long? = null) {
         val state = uiState.value
-        val firstSantri = state.santriList.firstOrNull()
-        if (firstSantri == null) {
+        val targetId = santriId
+            ?: state.todoSantri.firstOrNull()?.santri?.id
+            ?: state.santriList.firstOrNull()?.id
+
+        if (targetId == null) {
             viewModelScope.launch {
                 _events.send(HalaqohUiEvent.ShowMessage("Tambahkan santri di Pengaturan terlebih dahulu"))
             }
             return
         }
-        val defaultStart = QuranPages.defaultNextZiyadahStart(state.latestZiyadahMap[firstSantri.id])
-        setEditor(
-            SetoranEditorState(
-                entryId = null,
-                santriId = firstSantri.id,
-                dateIso = state.selectedDateIso,
-                zStartText = defaultStart.toString(),
-                zEndText = defaultStart.toString(),
-                expanded = emptySet(),
-                isDirty = false,
-                isAutoZiyadahPrefill = true
-            )
-        )
-    }
 
-    fun openEditEditor(entry: SetoranEntryEntity) {
-        setEditor(
-            SetoranEditorState(
-                entryId = entry.id,
-                santriId = entry.santriId,
-                dateIso = entry.dateIso,
-                zStartText = entry.zStart?.toString().orEmpty(),
-                zEndText = entry.zEnd?.toString().orEmpty(),
-                mPages = entry.mPages ?: 0,
-                mReps = entry.mReps ?: 0,
-                wiridJuz = QuranPages.parseWiridJuz(entry.wiridJuz),
-                note = entry.note,
-                expanded = emptySet(),
-                isDirty = false,
-                isAutoZiyadahPrefill = false
+        val dateIso = selectedDate.value
+        val fallbackName = state.allSantriNames[targetId] ?: "Santri"
+        val latestEndFromState = state.latestZiyadahMap[targetId]
+
+        viewModelScope.launch {
+            val entries = runCatching {
+                repository.getSetoranForSantriOnDate(targetId, dateIso)
+            }.getOrDefault(emptyList())
+
+            val existing = if (entries.isNotEmpty()) {
+                aggregateDailyRow(
+                    santriId = targetId,
+                    santriName = fallbackName,
+                    isArchived = false,
+                    entries = entries
+                )
+            } else null
+
+            val sessions = existing?.ziyadahSessions.orEmpty()
+            val (nextPage, hint) = computeNextZiyadahDraft(sessions, latestEndFromState)
+
+            setEditor(
+                SetoranEditorState(
+                    santriId = targetId,
+                    santriNameFallback = fallbackName,
+                    dateIso = dateIso,
+                    hadExisting = entries.isNotEmpty(),
+                    ziyadahSessions = sessions,
+                    editingSessionIndex = null,
+                    zStartText = nextPage.toString(),
+                    zEndText = nextPage.toString(),
+                    isZiyadahDraft = true,
+                    draftHint = hint,
+                    mPages = existing?.mPages ?: 0,
+                    mReps = existing?.mReps ?: 0,
+                    wiridJuz = existing?.wiridJuz.orEmpty(),
+                    note = existing?.note.orEmpty(),
+                    openPanel = null,
+                    isSaving = false,
+                    isDirty = false,
+                    validationError = null
+                )
             )
-        )
+        }
     }
 
     fun closeEditor() {
         setEditor(null)
     }
 
-    fun toggleEditorSection(section: EditorSection) {
-        updateEditor { current ->
-            val next = if (section in current.expanded) current.expanded - section else current.expanded + section
-            current.copy(expanded = next)
-        }
-    }
-
     fun onEditorSantriChange(santriId: Long) {
-        val latestMap = uiState.value.latestZiyadahMap
-        updateEditor { current ->
-            if (current.isEditMode) {
-                current.copy(santriId = santriId, isDirty = true, validationError = null)
-            } else {
-                val nextStart = QuranPages.defaultNextZiyadahStart(latestMap[santriId])
-                current.copy(
-                    santriId = santriId,
-                    zStartText = nextStart.toString(),
-                    zEndText = nextStart.toString(),
-                    isAutoZiyadahPrefill = true,
-                    validationError = null
-                )
-            }
-        }
+        if (_editorState.value?.santriId == santriId) return
+        openDailyEditor(santriId)
     }
 
     fun onZiyadahStartInput(raw: String) {
         val digits = raw.filter { it.isDigit() }.take(3)
-        updateEditor { it.copy(zStartText = digits, isDirty = true, isAutoZiyadahPrefill = false, validationError = null) }
+        updateEditor { current ->
+            val startNum = digits.toIntOrNull()
+            val endNum = current.zEndText.toIntOrNull()
+            val nextEnd = if (startNum != null && (endNum == null || endNum < startNum)) {
+                digits
+            } else {
+                current.zEndText
+            }
+            current.copy(
+                zStartText = digits,
+                zEndText = nextEnd,
+                isZiyadahDraft = false,
+                isDirty = true,
+                validationError = null
+            )
+        }
     }
 
     fun onZiyadahEndInput(raw: String) {
         val digits = raw.filter { it.isDigit() }.take(3)
-        updateEditor { it.copy(zEndText = digits, isDirty = true, isAutoZiyadahPrefill = false, validationError = null) }
+        updateEditor { current ->
+            current.copy(
+                zEndText = digits,
+                isZiyadahDraft = false,
+                isDirty = true,
+                validationError = null
+            )
+        }
     }
 
     fun stepZiyadahStart(delta: Int) {
-        val latestMap = uiState.value.latestZiyadahMap
         updateEditor { current ->
-            val base = (current.zStartText.toIntOrNull()
-                ?: QuranPages.defaultNextZiyadahStart(latestMap[current.santriId]))
+            val fallback = computeNextZiyadahDraft(
+                current.ziyadahSessions,
+                uiState.value.latestZiyadahMap[current.santriId]
+            ).first
+            val base = (current.zStartText.toIntOrNull() ?: fallback)
                 .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
             val nextStart = (base + delta).coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
             val currentEnd = current.zEndText.toIntOrNull()
@@ -355,34 +583,175 @@ class HalaqohViewModel(
             current.copy(
                 zStartText = nextStart.toString(),
                 zEndText = nextEnd.toString(),
+                isZiyadahDraft = false,
                 isDirty = true,
-                isAutoZiyadahPrefill = false,
                 validationError = null
             )
         }
     }
 
     fun stepZiyadahEnd(delta: Int) {
-        val latestMap = uiState.value.latestZiyadahMap
         updateEditor { current ->
-            val start = (current.zStartText.toIntOrNull()
-                ?: QuranPages.defaultNextZiyadahStart(latestMap[current.santriId]))
+            val fallback = computeNextZiyadahDraft(
+                current.ziyadahSessions,
+                uiState.value.latestZiyadahMap[current.santriId]
+            ).first
+            val startVal = (current.zStartText.toIntOrNull() ?: fallback)
                 .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
-            val baseEnd = (current.zEndText.toIntOrNull() ?: start)
-                .coerceIn(start, QuranPages.MAX_PAGE)
-            val nextEnd = (baseEnd + delta).coerceIn(start, QuranPages.MAX_PAGE)
+            val baseEnd = (current.zEndText.toIntOrNull() ?: startVal)
+                .coerceIn(startVal, QuranPages.MAX_PAGE)
+            val nextEnd = (baseEnd + delta).coerceIn(startVal, QuranPages.MAX_PAGE)
             current.copy(
-                zStartText = start.toString(),
+                zStartText = startVal.toString(),
                 zEndText = nextEnd.toString(),
+                isZiyadahDraft = false,
                 isDirty = true,
-                isAutoZiyadahPrefill = false,
                 validationError = null
             )
         }
     }
 
-    fun clearEditorZiyadah() {
-        updateEditor { it.copy(zStartText = "", zEndText = "", isDirty = true, isAutoZiyadahPrefill = false, validationError = null) }
+    fun applyZiyadahQuickDelta(delta: Int) {
+        updateEditor { current ->
+            val fallback = computeNextZiyadahDraft(
+                current.ziyadahSessions,
+                uiState.value.latestZiyadahMap[current.santriId]
+            ).first
+            val startVal = (current.zStartText.toIntOrNull() ?: fallback)
+                .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
+            val endVal = (startVal + delta).coerceIn(startVal, QuranPages.MAX_PAGE)
+            current.copy(
+                zStartText = startVal.toString(),
+                zEndText = endVal.toString(),
+                isZiyadahDraft = false,
+                isDirty = true,
+                validationError = null
+            )
+        }
+    }
+
+    fun clearZiyadahInput() {
+        updateEditor { current ->
+            current.copy(
+                zStartText = "",
+                zEndText = "",
+                isZiyadahDraft = false,
+                editingSessionIndex = null,
+                validationError = null
+            )
+        }
+    }
+
+    fun commitZiyadahSession() {
+        val current = _editorState.value ?: return
+        val parsed = QuranPages.parseZiyadahRange(current.zStartText, current.zEndText)
+        when (parsed) {
+            QuranPages.ZiyadahParseResult.Empty -> {
+                updateEditor { it.copy(validationError = "Masukkan halaman Ziyadah (1–604) terlebih dahulu.") }
+                return
+            }
+            is QuranPages.ZiyadahParseResult.Error -> {
+                updateEditor { it.copy(validationError = parsed.message) }
+                return
+            }
+            is QuranPages.ZiyadahParseResult.Valid -> {
+                val range = parsed.range
+                val editIdx = current.editingSessionIndex
+                val updatedSessions = current.ziyadahSessions.toMutableList()
+                val feedback: String
+                if (editIdx != null && editIdx in updatedSessions.indices) {
+                    val prev = updatedSessions[editIdx]
+                    updatedSessions[editIdx] = prev.copy(zStart = range.start, zEnd = range.end)
+                    feedback = "Sesi Ziyadah diperbarui (${range.notation})"
+                } else {
+                    updatedSessions.add(
+                        ZiyadahSessionItem(
+                            timeLabel = DateUtils.nowTimeLabel(),
+                            createdAt = System.currentTimeMillis(),
+                            zStart = range.start,
+                            zEnd = range.end
+                        )
+                    )
+                    feedback = "Sesi Ziyadah ${range.notation} ditambahkan"
+                }
+                val (nextPage, hint) = computeNextZiyadahDraft(
+                    updatedSessions,
+                    uiState.value.latestZiyadahMap[current.santriId]
+                )
+                setEditor(
+                    current.copy(
+                        ziyadahSessions = updatedSessions,
+                        editingSessionIndex = null,
+                        zStartText = nextPage.toString(),
+                        zEndText = nextPage.toString(),
+                        isZiyadahDraft = true,
+                        draftHint = hint,
+                        isDirty = true,
+                        validationError = null
+                    )
+                )
+                viewModelScope.launch {
+                    _events.send(HalaqohUiEvent.ShowMessage(feedback))
+                }
+            }
+        }
+    }
+
+    fun toggleEditZiyadahSession(index: Int) {
+        updateEditor { current ->
+            if (index !in current.ziyadahSessions.indices) return@updateEditor current
+            if (current.editingSessionIndex == index) {
+                val (nextPage, hint) = computeNextZiyadahDraft(
+                    current.ziyadahSessions,
+                    uiState.value.latestZiyadahMap[current.santriId]
+                )
+                current.copy(
+                    editingSessionIndex = null,
+                    zStartText = nextPage.toString(),
+                    zEndText = nextPage.toString(),
+                    isZiyadahDraft = true,
+                    draftHint = hint,
+                    validationError = null
+                )
+            } else {
+                val target = current.ziyadahSessions[index]
+                current.copy(
+                    editingSessionIndex = index,
+                    zStartText = target.zStart.toString(),
+                    zEndText = target.zEnd.toString(),
+                    isZiyadahDraft = false,
+                    validationError = null
+                )
+            }
+        }
+    }
+
+    fun deleteEditingZiyadahSession() {
+        updateEditor { current ->
+            val idx = current.editingSessionIndex ?: return@updateEditor current
+            if (idx !in current.ziyadahSessions.indices) return@updateEditor current
+            val updated = current.ziyadahSessions.toMutableList().apply { removeAt(idx) }
+            val (nextPage, hint) = computeNextZiyadahDraft(
+                updated,
+                uiState.value.latestZiyadahMap[current.santriId]
+            )
+            current.copy(
+                ziyadahSessions = updated,
+                editingSessionIndex = null,
+                zStartText = nextPage.toString(),
+                zEndText = nextPage.toString(),
+                isZiyadahDraft = true,
+                draftHint = hint,
+                isDirty = true,
+                validationError = null
+            )
+        }
+    }
+
+    fun toggleExtraPanel(panel: DailyExtraPanel) {
+        updateEditor { current ->
+            current.copy(openPanel = if (current.openPanel == panel) null else panel)
+        }
     }
 
     fun stepMurojaahPages(delta: Int) {
@@ -409,17 +778,13 @@ class HalaqohViewModel(
         }
     }
 
-    fun toggleMurojaahPreset(rep: Int) {
+    fun toggleMurojaahPreset(reps: Int) {
         updateEditor { current ->
-            if (current.mPages > 0 && current.mReps == rep) {
+            if (current.mPages > 0 && current.mReps == reps) {
                 current.copy(mPages = 0, mReps = 0, isDirty = true, validationError = null)
             } else {
-                current.copy(
-                    mPages = if (current.mPages == 0) 1 else current.mPages,
-                    mReps = rep,
-                    isDirty = true,
-                    validationError = null
-                )
+                val pages = if (current.mPages == 0) 1 else current.mPages
+                current.copy(mPages = pages, mReps = reps, isDirty = true, validationError = null)
             }
         }
     }
@@ -429,6 +794,7 @@ class HalaqohViewModel(
     }
 
     fun toggleEditorWirid(juz: Int) {
+        if (juz !in QuranPages.MIN_JUZ..QuranPages.MAX_JUZ) return
         updateEditor { current ->
             val next = if (juz in current.wiridJuz) {
                 current.wiridJuz - juz
@@ -443,77 +809,137 @@ class HalaqohViewModel(
         updateEditor { it.copy(wiridJuz = emptyList(), isDirty = true, validationError = null) }
     }
 
-    fun onEditorNoteInput(value: String) {
-        updateEditor { it.copy(note = value, isDirty = true, validationError = null) }
+    fun onEditorNoteInput(text: String) {
+        updateEditor { it.copy(note = text.take(240), isDirty = true, validationError = null) }
+    }
+
+    fun appendNoteQuickTag(tag: String) {
+        updateEditor { current ->
+            val trimmed = current.note.trim()
+            val combined = if (trimmed.isEmpty()) tag else "$trimmed, ${tag.lowercase()}"
+            current.copy(note = combined.take(240), isDirty = true, validationError = null)
+        }
     }
 
     fun clearEditorNote() {
         updateEditor { it.copy(note = "", isDirty = true, validationError = null) }
     }
 
-    fun saveEditorEntry() {
+    fun saveEditor(advanceToNext: Boolean = false) {
         val ed = _editorState.value ?: return
         if (ed.isSaving) return
 
-        val zParsed = QuranPages.parseZiyadahRange(ed.zStartText, ed.zEndText)
-        if (zParsed is QuranPages.ZiyadahParseResult.Error) {
-            updateEditor {
-                it.copy(
-                    expanded = it.expanded + EditorSection.ZIYADAH,
-                    validationError = zParsed.message
-                )
+        // Only auto-commit the pending Ziyadah input if user touched/edited it (never silently commit an untouched draft!)
+        val finalSessions = ed.ziyadahSessions.toMutableList()
+        val shouldCheckPendingZiyadah = !ed.isZiyadahDraft || ed.editingSessionIndex != null
+        if (shouldCheckPendingZiyadah && (ed.zStartText.isNotBlank() || ed.zEndText.isNotBlank())) {
+            when (val parsed = QuranPages.parseZiyadahRange(ed.zStartText, ed.zEndText)) {
+                is QuranPages.ZiyadahParseResult.Error -> {
+                    updateEditor { it.copy(validationError = parsed.message) }
+                    return
+                }
+                is QuranPages.ZiyadahParseResult.Valid -> {
+                    val range = parsed.range
+                    val editIdx = ed.editingSessionIndex
+                    if (editIdx != null && editIdx in finalSessions.indices) {
+                        finalSessions[editIdx] = finalSessions[editIdx].copy(
+                            zStart = range.start,
+                            zEnd = range.end
+                        )
+                    } else {
+                        finalSessions.add(
+                            ZiyadahSessionItem(
+                                timeLabel = DateUtils.nowTimeLabel(),
+                                createdAt = System.currentTimeMillis(),
+                                zStart = range.start,
+                                zEnd = range.end
+                            )
+                        )
+                    }
+                }
+                QuranPages.ZiyadahParseResult.Empty -> Unit
             }
-            return
         }
-        val zRange = (zParsed as? QuranPages.ZiyadahParseResult.Valid)?.range
+
         val hasMurojaah = ed.mPages > 0 && ed.mReps > 0
-        if (zRange == null && !hasMurojaah && ed.wiridJuz.isEmpty() && ed.note.isBlank()) {
-            updateEditor { it.copy(validationError = "Isi minimal satu bagian setoran sebelum menyimpan.") }
+        val hasAny = finalSessions.isNotEmpty() || hasMurojaah || ed.wiridJuz.isNotEmpty() || ed.note.isNotBlank()
+        if (!hasAny) {
+            val msg = when {
+                ed.hadExisting -> "Isi minimal satu bagian, atau tekan Hapus untuk menghapus catatan hari ini."
+                ed.isZiyadahDraft && ed.zStartText.isNotBlank() ->
+                    "Ketuk '+ Tambah Sesi' untuk memakai saran Hal. ${ed.zStartText}, atau isi Murojaah / Wirid / Catatan."
+                else -> "Isi minimal satu bagian setoran sebelum menyimpan."
+            }
+            updateEditor { it.copy(validationError = msg) }
             return
         }
 
+        val savedName = uiState.value.allSantriNames[ed.santriId] ?: ed.santriNameFallback.ifBlank { "Santri" }
+        val nextTodoCandidate = if (advanceToNext) {
+            uiState.value.todoSantri.firstOrNull { it.santri.id != ed.santriId }?.santri
+        } else null
+
         _editorState.update { it?.copy(isSaving = true, validationError = null) }
         viewModelScope.launch {
-            val saved = repository.saveSetoranEntry(
-                entryId = ed.entryId,
-                santriId = ed.santriId,
-                dateIso = ed.dateIso,
-                zRange = zRange,
-                mPages = ed.mPages.takeIf { hasMurojaah },
-                mReps = ed.mReps.takeIf { hasMurojaah },
-                wiridJuzList = ed.wiridJuz,
-                note = ed.note
-            )
-            if (saved) {
-                setEditor(null)
-                _events.send(
-                    HalaqohUiEvent.ShowMessage(
-                        if (ed.isEditMode) "Setoran diperbarui" else "Setoran tersimpan"
-                    )
+            try {
+                repository.saveSantriDailyRecord(
+                    santriId = ed.santriId,
+                    dateIso = ed.dateIso,
+                    ziyadahSessions = finalSessions,
+                    mPages = ed.mPages.takeIf { hasMurojaah },
+                    mReps = ed.mReps.takeIf { hasMurojaah },
+                    wiridJuzList = ed.wiridJuz,
+                    note = ed.note
                 )
-            } else {
-                setEditor(null)
-                _events.send(HalaqohUiEvent.ShowMessage("Entri sudah tidak ditemukan"))
+                if (advanceToNext && nextTodoCandidate != null) {
+                    _events.send(HalaqohUiEvent.ShowMessage("$savedName disimpan · Lanjut ke ${nextTodoCandidate.name}"))
+                    openDailyEditor(nextTodoCandidate.id)
+                } else {
+                    setEditor(null)
+                    val msg = if (advanceToNext) {
+                        "$savedName disimpan · Semua santri hari ini sudah tercatat!"
+                    } else {
+                        "Catatan harian $savedName disimpan"
+                    }
+                    _events.send(HalaqohUiEvent.ShowMessage(msg))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _editorState.update { it?.copy(isSaving = false, validationError = "Gagal menyimpan: ${e.localizedMessage}") }
             }
         }
     }
 
-    fun deleteEditorEntry() {
+    fun deleteEditorRecord() {
         val ed = _editorState.value ?: return
-        val id = ed.entryId ?: return
-        if (ed.isSaving) return
+        if (!ed.hadExisting || ed.isSaving) return
+        val santriName = uiState.value.allSantriNames[ed.santriId] ?: ed.santriNameFallback.ifBlank { "Santri" }
         _editorState.update { it?.copy(isSaving = true) }
         viewModelScope.launch {
-            repository.deleteSetoranEntry(id)
-            setEditor(null)
-            _events.send(HalaqohUiEvent.ShowMessage("Entri setoran dihapus"))
+            try {
+                repository.deleteSantriDailyRecord(ed.santriId, ed.dateIso)
+                setEditor(null)
+                _events.send(HalaqohUiEvent.ShowMessage("Catatan harian $santriName dihapus"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _editorState.update { it?.copy(isSaving = false, validationError = "Gagal menghapus: ${e.localizedMessage}") }
+            }
         }
     }
 
     fun copyDailyZiyadahWaFormat() {
-        val lines = uiState.value.setoranRows
-            .filter { it.entry.zNotation.isNotBlank() }
-            .map { "${it.entry.zNotation} ${it.santriName}" }
+        val lines = uiState.value.doneSantri
+            .filter { it.ziyadahSessions.isNotEmpty() }
+            .sortedBy { it.santriName.lowercase() }
+            .map { row ->
+                val merged = mergeContiguousRanges(row.ziyadahSessions)
+                val notation = merged.joinToString(", ") { (s, e) ->
+                    if (e == s) "$s" else "$s+${e - s}"
+                }
+                "$notation ${row.santriName}"
+            }
         viewModelScope.launch {
             if (lines.isEmpty()) {
                 _events.send(HalaqohUiEvent.ShowMessage("Belum ada ziyadah pada tanggal ini"))
@@ -528,21 +954,181 @@ class HalaqohViewModel(
         }
     }
 
+    private fun mergeContiguousRanges(sessions: List<ZiyadahSessionItem>): List<Pair<Int, Int>> {
+        val sorted = sessions.sortedBy { it.zStart }
+        val merged = mutableListOf<Pair<Int, Int>>()
+        for (s in sorted) {
+            val prev = merged.lastOrNull()
+            if (prev != null && s.zStart <= prev.second + 1) {
+                merged[merged.lastIndex] = prev.first to maxOf(prev.second, s.zEnd)
+            } else {
+                merged.add(s.zStart to s.zEnd)
+            }
+        }
+        return merged
+    }
+
+    private fun computeNextZiyadahDraft(
+        todaySessions: List<ZiyadahSessionItem>,
+        latestEndBeforeOrOnDate: Int?
+    ): Pair<Int, String> {
+        if (todaySessions.isNotEmpty()) {
+            val last = todaySessions.last()
+            val nextPage = QuranPages.defaultNextZiyadahStart(last.zEnd)
+            val hint = if (last.timeLabel.isNotBlank()) "lanjutan dari ${last.timeLabel}" else "lanjutan sesi sebelumnya"
+            return nextPage to hint
+        }
+        if (latestEndBeforeOrOnDate != null) {
+            return QuranPages.defaultNextZiyadahStart(latestEndBeforeOrOnDate) to "lanjutan otomatis"
+        }
+        return QuranPages.MIN_PAGE to "saran awal Hal. 1"
+    }
+
+    private fun aggregateDailyRow(
+        santriId: Long,
+        santriName: String,
+        isArchived: Boolean,
+        entries: List<SetoranEntryEntity>
+    ): DoneSantriDailyRow {
+        val chronological = entries.sortedWith(compareBy<SetoranEntryEntity> { it.createdAt }.thenBy { it.id })
+        val sessions = chronological.mapNotNull { e ->
+            if (e.zStart != null && e.zEnd != null) {
+                ZiyadahSessionItem(
+                    id = e.id,
+                    timeLabel = e.timeLabel,
+                    createdAt = e.createdAt,
+                    zStart = e.zStart,
+                    zEnd = e.zEnd
+                )
+            } else null
+        }
+        var mPages = 0
+        var mReps = 0
+        val wiridSet = linkedSetOf<Int>()
+        val notes = mutableListOf<String>()
+        chronological.forEach { e ->
+            if (mPages == 0 && (e.mPages ?: 0) > 0 && (e.mReps ?: 0) > 0) {
+                mPages = e.mPages ?: 0
+                mReps = e.mReps ?: 0
+            }
+            QuranPages.parseWiridJuz(e.wiridJuz).forEach { wiridSet.add(it) }
+            val trimmed = e.note.trim()
+            if (trimmed.isNotEmpty() && trimmed !in notes) notes.add(trimmed)
+        }
+        val lastTime = sessions.lastOrNull()?.timeLabel?.ifBlank { null }
+            ?: chronological.lastOrNull()?.timeLabel.orEmpty()
+
+        return DoneSantriDailyRow(
+            santriId = santriId,
+            santriName = santriName,
+            isArchived = isArchived,
+            ziyadahSessions = sessions,
+            mPages = mPages,
+            mReps = mReps,
+            wiridJuz = wiridSet.sorted(),
+            note = notes.joinToString(" · "),
+            lastTimeLabel = lastTime
+        )
+    }
+
+    // --- SavedStateHandle persistence ---
+
+    private fun setEditor(state: SetoranEditorState?) {
+        _editorState.value = state
+        persistEditorState(state)
+    }
+
+    private fun updateEditor(transform: (SetoranEditorState) -> SetoranEditorState) {
+        val next = _editorState.value?.let(transform) ?: return
+        setEditor(next)
+    }
+
+    private fun persistEditorState(state: SetoranEditorState?) {
+        savedStateHandle[KEY_ED_OPEN] = state != null
+        if (state == null) return
+        savedStateHandle[KEY_ED_SANTRI_ID] = state.santriId
+        savedStateHandle[KEY_ED_SANTRI_FALLBACK] = state.santriNameFallback
+        savedStateHandle[KEY_ED_DATE] = state.dateIso
+        savedStateHandle[KEY_ED_HAD_EXISTING] = state.hadExisting
+        savedStateHandle[KEY_ED_SESSIONS] = encodeSessions(state.ziyadahSessions)
+        savedStateHandle[KEY_ED_EDIT_IDX] = state.editingSessionIndex ?: -1
+        savedStateHandle[KEY_ED_Z_START] = state.zStartText
+        savedStateHandle[KEY_ED_Z_END] = state.zEndText
+        savedStateHandle[KEY_ED_Z_DRAFT] = state.isZiyadahDraft
+        savedStateHandle[KEY_ED_DRAFT_HINT] = state.draftHint
+        savedStateHandle[KEY_ED_M_PAGES] = state.mPages
+        savedStateHandle[KEY_ED_M_REPS] = state.mReps
+        savedStateHandle[KEY_ED_WIRID] = state.wiridJuz.joinToString(",")
+        savedStateHandle[KEY_ED_NOTE] = state.note
+        savedStateHandle[KEY_ED_OPEN_PANEL] = state.openPanel?.name.orEmpty()
+        savedStateHandle[KEY_ED_DIRTY] = state.isDirty
+    }
+
+    private fun restoreEditorState(): SetoranEditorState? {
+        if (savedStateHandle.get<Boolean>(KEY_ED_OPEN) != true) return null
+        val santriId = savedStateHandle.get<Long>(KEY_ED_SANTRI_ID) ?: return null
+        val dateIso = savedStateHandle.get<String>(KEY_ED_DATE) ?: return null
+        val sessions = decodeSessions(savedStateHandle.get<String>(KEY_ED_SESSIONS).orEmpty())
+        val rawEditIdx = savedStateHandle.get<Int>(KEY_ED_EDIT_IDX) ?: -1
+        val panelName = savedStateHandle.get<String>(KEY_ED_OPEN_PANEL).orEmpty()
+        return SetoranEditorState(
+            santriId = santriId,
+            santriNameFallback = savedStateHandle.get<String>(KEY_ED_SANTRI_FALLBACK).orEmpty(),
+            dateIso = dateIso,
+            hadExisting = savedStateHandle.get<Boolean>(KEY_ED_HAD_EXISTING) ?: false,
+            ziyadahSessions = sessions,
+            editingSessionIndex = rawEditIdx.takeIf { it in sessions.indices },
+            zStartText = savedStateHandle.get<String>(KEY_ED_Z_START).orEmpty(),
+            zEndText = savedStateHandle.get<String>(KEY_ED_Z_END).orEmpty(),
+            isZiyadahDraft = savedStateHandle.get<Boolean>(KEY_ED_Z_DRAFT) ?: true,
+            draftHint = savedStateHandle.get<String>(KEY_ED_DRAFT_HINT).orEmpty(),
+            mPages = savedStateHandle.get<Int>(KEY_ED_M_PAGES) ?: 0,
+            mReps = savedStateHandle.get<Int>(KEY_ED_M_REPS) ?: 0,
+            wiridJuz = QuranPages.parseWiridJuz(savedStateHandle.get<String>(KEY_ED_WIRID)),
+            note = savedStateHandle.get<String>(KEY_ED_NOTE).orEmpty(),
+            openPanel = DailyExtraPanel.entries.firstOrNull { it.name == panelName },
+            isSaving = false,
+            isDirty = savedStateHandle.get<Boolean>(KEY_ED_DIRTY) ?: false
+        )
+    }
+
+    private fun encodeSessions(sessions: List<ZiyadahSessionItem>): String =
+        sessions.joinToString("|") { s ->
+            "${s.zStart},${s.zEnd},${s.timeLabel.replace("|", "").replace(",", "")},${s.createdAt}"
+        }
+
+    private fun decodeSessions(raw: String): List<ZiyadahSessionItem> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|").mapNotNull { token ->
+            val parts = token.split(",")
+            if (parts.size < 2) return@mapNotNull null
+            val start = parts[0].toIntOrNull() ?: return@mapNotNull null
+            val end = parts[1].toIntOrNull() ?: return@mapNotNull null
+            val time = parts.getOrNull(2).orEmpty()
+            val created = parts.getOrNull(3)?.toLongOrNull() ?: 0L
+            ZiyadahSessionItem(timeLabel = time, createdAt = created, zStart = start, zEnd = end)
+        }
+    }
+
     companion object {
         private const val KEY_SELECTED_DATE = "selected_date"
         private const val KEY_SELECTED_SESSION = "selected_session"
         private const val KEY_ED_OPEN = "ed_open"
-        private const val KEY_ED_ENTRY_ID = "ed_entry_id"
         private const val KEY_ED_SANTRI_ID = "ed_santri_id"
+        private const val KEY_ED_SANTRI_FALLBACK = "ed_santri_fallback"
         private const val KEY_ED_DATE = "ed_date"
+        private const val KEY_ED_HAD_EXISTING = "ed_had_existing"
+        private const val KEY_ED_SESSIONS = "ed_sessions"
+        private const val KEY_ED_EDIT_IDX = "ed_edit_idx"
         private const val KEY_ED_Z_START = "ed_z_start"
         private const val KEY_ED_Z_END = "ed_z_end"
+        private const val KEY_ED_Z_DRAFT = "ed_z_draft"
+        private const val KEY_ED_DRAFT_HINT = "ed_draft_hint"
         private const val KEY_ED_M_PAGES = "ed_m_pages"
         private const val KEY_ED_M_REPS = "ed_m_reps"
         private const val KEY_ED_WIRID = "ed_wirid"
         private const val KEY_ED_NOTE = "ed_note"
-        private const val KEY_ED_EXPANDED = "ed_expanded"
+        private const val KEY_ED_OPEN_PANEL = "ed_open_panel"
         private const val KEY_ED_DIRTY = "ed_dirty"
-        private const val KEY_ED_AUTO_Z = "ed_auto_z"
     }
 }

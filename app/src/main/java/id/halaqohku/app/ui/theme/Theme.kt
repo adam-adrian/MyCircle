@@ -133,6 +133,26 @@ fun tonalTextFieldColors(
     disabledIndicatorColor = Color.Transparent
 )
 
+/**
+ * High-contrast tonal TextField colors for AlertDialog (which defaults to surfaceContainerHigh).
+ */
+@Composable
+fun dialogTextFieldColors(): TextFieldColors {
+    val isDark = LocalSemanticPalette.current.isDark
+    return tonalTextFieldColors(
+        unfocusedContainerColor = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        focusedContainerColor = if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HalaqohKuTheme(

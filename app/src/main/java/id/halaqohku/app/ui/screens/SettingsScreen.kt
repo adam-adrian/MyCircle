@@ -6,14 +6,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -58,13 +60,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import id.halaqohku.app.BuildConfig
 import id.halaqohku.app.data.AppSettings
 import id.halaqohku.app.data.ThemeMode
 import id.halaqohku.app.ui.components.ExportRangeConnectedButtonGroup
 import id.halaqohku.app.ui.components.ThemeModeConnectedButtonGroup
-import id.halaqohku.app.ui.theme.tonalTextFieldColors
+import id.halaqohku.app.ui.theme.dialogTextFieldColors
 import id.halaqohku.app.ui.viewmodel.ExportKind
 import id.halaqohku.app.ui.viewmodel.ExportRange
 import id.halaqohku.app.ui.viewmodel.ExportUiState
@@ -118,7 +122,6 @@ fun SettingsScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
-            windowInsets = WindowInsets(0),
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = topBarBg,
                 scrolledContainerColor = topBarBg
@@ -126,8 +129,7 @@ fun SettingsScreen(
             navigationIcon = {
                 IconButton(
                     onClick = onBack,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    shapes = IconButtonDefaults.shapes()
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                 }
@@ -143,7 +145,9 @@ fun SettingsScreen(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -162,7 +166,7 @@ fun SettingsScreen(
                         SettingsItemSpec(
                             icon = Icons.Rounded.PersonAdd,
                             title = "Tambah Santri Baru",
-                            subtitle = "Masukkan nama dan target juz opsional",
+                            subtitle = "Tambahkan anggota halaqoh baru",
                             onClick = onOpenAddSantri
                         )
                     )
@@ -249,7 +253,6 @@ fun SettingsScreen(
                             onShare = { onShareCsv(ExportKind.SETORAN) }
                         )
                         SegmentedListItem(
-                            selected = false,
                             onClick = onCopyWaLog,
                             shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
                             colors = ListItemDefaults.segmentedColors(
@@ -466,7 +469,7 @@ private fun RenameSessionDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
+    var name by rememberSaveable(sessionNumber, initialName) { mutableStateOf(initialName) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -475,12 +478,21 @@ private fun RenameSessionDialog(
         text = {
             TextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = { name = it.take(24) },
                 placeholder = { Text(if (sessionNumber == 1) "Contoh: Subuh" else "Contoh: Ashar") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (name.trim().isNotEmpty()) onConfirm(name)
+                    }
+                ),
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth(),
-                colors = tonalTextFieldColors()
+                colors = dialogTextFieldColors()
             )
         },
         confirmButton = {
@@ -539,7 +551,6 @@ private fun SegmentedSettingsGroup(items: List<SettingsItemSpec>) {
             val clickAction = spec.onClick
             if (clickAction != null) {
                 SegmentedListItem(
-                    selected = false,
                     onClick = clickAction,
                     shapes = shapes,
                     colors = colors,

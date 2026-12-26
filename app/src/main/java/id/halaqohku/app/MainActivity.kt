@@ -7,7 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,16 +34,23 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
-            SideEffect {
-                val barStyle = if (darkTheme) {
+            DisposableEffect(darkTheme) {
+                val statusStyle = if (darkTheme) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
                 } else {
                     SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 }
+                val navStyle = if (darkTheme) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    // Protective dark scrim for API 26 where dark nav icons are unsupported
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1B, 0x1B, 0x1B))
+                }
                 enableEdgeToEdge(
-                    statusBarStyle = barStyle,
-                    navigationBarStyle = barStyle
+                    statusBarStyle = statusStyle,
+                    navigationBarStyle = navStyle
                 )
+                onDispose {}
             }
 
             HalaqohKuTheme(darkTheme = darkTheme) {

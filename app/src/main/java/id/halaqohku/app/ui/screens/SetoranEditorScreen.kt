@@ -3,7 +3,6 @@ package id.halaqohku.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,8 +11,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,28 +22,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,11 +53,16 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +70,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,15 +79,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,32 +97,41 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.halaqohku.app.data.db.SantriEntity
+import id.halaqohku.app.ui.components.SemanticTagPill
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.theme.tonalTextFieldColors
-import id.halaqohku.app.ui.viewmodel.EditorSection
+import id.halaqohku.app.ui.viewmodel.DailyExtraPanel
 import id.halaqohku.app.ui.viewmodel.SetoranEditorState
 import id.halaqohku.app.util.DateUtils
 import id.halaqohku.app.util.QuranPages
+import kotlinx.coroutines.delay
 
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalFoundationApi::class
+    ExperimentalFoundationApi::class,
+    ExperimentalLayoutApi::class
 )
 @Composable
 fun SetoranEditorScreen(
     editorState: SetoranEditorState,
     santriList: List<SantriEntity>,
+    santriDailyBadges: Map<Long, String>,
     onClose: () -> Unit,
     onSave: () -> Unit,
+    onSaveAndNext: () -> Unit,
     onDelete: () -> Unit,
     onSantriChange: (Long) -> Unit,
-    onToggleSection: (EditorSection) -> Unit,
     onZiyadahStartInput: (String) -> Unit,
     onZiyadahEndInput: (String) -> Unit,
     onStepZiyadahStart: (Int) -> Unit,
     onStepZiyadahEnd: (Int) -> Unit,
-    onClearZiyadah: () -> Unit,
+    onApplyZiyadahQuickDelta: (Int) -> Unit,
+    onClearZiyadahInput: () -> Unit,
+    onCommitZiyadahSession: () -> Unit,
+    onToggleEditZiyadahSession: (Int) -> Unit,
+    onDeleteEditingZiyadahSession: () -> Unit,
+    onToggleExtraPanel: (DailyExtraPanel) -> Unit,
     onStepMurojaahPages: (Int) -> Unit,
     onStepMurojaahReps: (Int) -> Unit,
     onToggleMurojaahPreset: (Int) -> Unit,
@@ -123,10 +139,12 @@ fun SetoranEditorScreen(
     onToggleWirid: (Int) -> Unit,
     onClearWirid: () -> Unit,
     onNoteInput: (String) -> Unit,
+    onAppendNoteTag: (String) -> Unit,
     onClearNote: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val panelBringIntoView = remember { BringIntoViewRequester() }
     var santriMenuExpanded by remember { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
@@ -141,7 +159,22 @@ fun SetoranEditorScreen(
         attemptClose()
     }
 
-    val isHeaderElevated = scrollState.value > 0
+    // Scroll to top automatically when validation error appears so user always sees the banner
+    LaunchedEffect(editorState.validationError) {
+        if (editorState.validationError != null) {
+            scrollState.animateScrollTo(0)
+        }
+    }
+
+    // Bring newly expanded extra panel into view AFTER expand animation starts
+    LaunchedEffect(editorState.openPanel) {
+        if (editorState.openPanel != null) {
+            delay(140)
+            panelBringIntoView.bringIntoView()
+        }
+    }
+
+    val isHeaderElevated by remember { derivedStateOf { scrollState.value > 0 } }
     val headerBg by animateColorAsState(
         targetValue = if (isHeaderElevated) {
             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -152,33 +185,10 @@ fun SetoranEditorScreen(
         label = "editorHeaderBg"
     )
 
-    val selectedSantriName = santriList.firstOrNull { it.id == editorState.santriId }?.name.orEmpty()
+    val selectedSantriName = santriList.firstOrNull { it.id == editorState.santriId }?.name
+        ?: editorState.santriNameFallback.ifBlank { "Santri" }
 
-    // Ziyadah status
     val zParsed = QuranPages.parseZiyadahRange(editorState.zStartText, editorState.zEndText)
-    val hasZiyadah = editorState.zStartText.isNotEmpty() || editorState.zEndText.isNotEmpty()
-    val zSummaryText = when (zParsed) {
-        QuranPages.ZiyadahParseResult.Empty -> "Kosong"
-        is QuranPages.ZiyadahParseResult.Error -> "Cek input"
-        is QuranPages.ZiyadahParseResult.Valid -> zParsed.range.formatConversion()
-    }
-    val zSummaryColor = when (zParsed) {
-        QuranPages.ZiyadahParseResult.Empty -> MaterialTheme.colorScheme.onSurfaceVariant
-        is QuranPages.ZiyadahParseResult.Error -> MaterialTheme.colorScheme.error
-        is QuranPages.ZiyadahParseResult.Valid -> MaterialTheme.colorScheme.primary
-    }
-    val zFooterText = when (zParsed) {
-        QuranPages.ZiyadahParseResult.Empty -> "Belum diisi"
-        is QuranPages.ZiyadahParseResult.Error -> zParsed.message
-        is QuranPages.ZiyadahParseResult.Valid -> {
-            if (editorState.isAutoZiyadahPrefill) {
-                "${zParsed.range.formatConversion()} · lanjutan otomatis"
-            } else {
-                zParsed.range.formatConversion()
-            }
-        }
-    }
-
     val zStartInt = editorState.zStartText.toIntOrNull()
     val zEndInt = editorState.zEndText.toIntOrNull()
     val canDecZStart = zStartInt == null || zStartInt > QuranPages.MIN_PAGE
@@ -186,29 +196,22 @@ fun SetoranEditorScreen(
     val canDecZEnd = zEndInt == null || zEndInt > (zStartInt ?: QuranPages.MIN_PAGE).coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
     val canIncZEnd = zEndInt == null || zEndInt < QuranPages.MAX_PAGE
 
-    // Murojaah status
+    val isEditingChip = editorState.editingSessionIndex != null
+    val activeDelta = if (!editorState.isZiyadahDraft && zParsed is QuranPages.ZiyadahParseResult.Valid) {
+        zParsed.range.end - zParsed.range.start
+    } else -1
+
+    val totalCommittedZPages = editorState.ziyadahSessions.sumOf { it.zCount }
     val hasMurojaah = editorState.mPages > 0 && editorState.mReps > 0
-    val mSummaryText = if (hasMurojaah) "${editorState.mPages}x${editorState.mReps}" else "Kosong"
-    val mSummaryColor = if (hasMurojaah) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val mFooterText = if (hasMurojaah) {
-        "${editorState.mPages}x${editorState.mReps} · Total ${editorState.mPages * editorState.mReps} hal"
-    } else {
-        "Belum diisi"
-    }
-
-    // Wirid status (capped at 3 juz + N Juz)
     val hasWirid = editorState.wiridJuz.isNotEmpty()
-    val wFormatted = QuranPages.formatWiridSummary(editorState.wiridJuz)
-    val wSummaryText = if (hasWirid) wFormatted else "Kosong"
-    val wSummaryColor = if (hasWirid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val wFooterText = if (hasWirid) wFormatted else "Belum dipilih"
+    val hasNote = editorState.note.trim().isNotEmpty()
 
-    // Note status
-    val trimmedNote = editorState.note.trim()
-    val hasNote = trimmedNote.isNotEmpty()
-    val nSummaryText = if (hasNote) trimmedNote else "Kosong"
-    val nSummaryColor = if (hasNote) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val nFooterText = if (hasNote) "${trimmedNote.length} karakter" else "Opsional"
+    val eyebrowText = when {
+        editorState.hadExisting && editorState.ziyadahSessions.isNotEmpty() ->
+            "CATATAN HARIAN · ${editorState.ziyadahSessions.size}× ZIYADAH"
+        editorState.hadExisting -> "CATATAN HARIAN"
+        else -> "CATATAN HARIAN · BARU"
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -219,112 +222,134 @@ fun SetoranEditorScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // Sticky top bar + two-line editorial header (keeps Simpan always reachable while scrolling)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(headerBg)
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 12.dp)
+            // Sticky two-line editorial header painting cleanly behind status bar
+            Surface(
+                color = headerBg,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 4.dp, bottom = 12.dp)
                 ) {
-                    IconButton(
-                        onClick = attemptClose,
-                        enabled = !editorState.isSaving,
-                        shapes = IconButtonDefaults.shapes(),
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Batal dan tutup editor",
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 4.dp)
-                    ) {
-                        Text(
-                            text = if (editorState.isEditMode) "EDIT" else "BARU",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = DateUtils.formatDisplayDate(editorState.dateIso),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (editorState.isEditMode) {
-                            IconButton(
-                                onClick = { showDeleteConfirm = true },
-                                enabled = !editorState.isSaving,
-                                shapes = IconButtonDefaults.shapes(),
-                                colors = IconButtonDefaults.iconButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Hapus entri setoran",
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = onSave,
+                        IconButton(
+                            onClick = attemptClose,
                             enabled = !editorState.isSaving,
-                            shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .minimumInteractiveComponentSize()
+                            shapes = IconButtonDefaults.shapes()
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Simpan",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Batal dan tutup editor",
+                                modifier = Modifier.size(22.dp)
                             )
                         }
+
+                        if (editorState.hadExisting) {
+                            TextButton(
+                                onClick = { showDeleteConfirm = true },
+                                enabled = !editorState.isSaving,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Text("Hapus", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = eyebrowText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = DateUtils.formatDisplayDate(editorState.dateIso),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // M3E SplitButtonLayout: Simpan | Lanjut ›
+                        SplitButtonLayout(
+                            leadingButton = {
+                                SplitButtonDefaults.LeadingButton(
+                                    onClick = onSave,
+                                    enabled = !editorState.isSaving,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Simpan",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1
+                                    )
+                                }
+                            },
+                            trailingButton = {
+                                SplitButtonDefaults.TrailingButton(
+                                    checked = false,
+                                    onCheckedChange = { onSaveAndNext() },
+                                    enabled = !editorState.isSaving,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.clearAndSetSemantics {
+                                        role = Role.Button
+                                        contentDescription = "Simpan dan lanjut ke santri berikutnya"
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Lanjut",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -333,19 +358,20 @@ fun SetoranEditorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 32.dp)
             ) {
-                // Unboxed master Santri selector directly on canvas
+                // Layer 1: Master Santri selector directly on canvas
                 Text(
                     text = "Santri",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                 )
                 ExposedDropdownMenuBox(
                     expanded = santriMenuExpanded,
-                    onExpandedChange = { santriMenuExpanded = it },
+                    onExpandedChange = { if (santriList.isNotEmpty()) santriMenuExpanded = it },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     TextField(
@@ -358,12 +384,16 @@ fun SetoranEditorScreen(
                         },
                         shape = MaterialTheme.shapes.medium,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                        colors = tonalTextFieldColors(),
+                        colors = tonalTextFieldColors(
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            .semantics {
-                                contentDescription = "Santri, $selectedSantriName. Ketuk untuk mengganti."
+                            .clearAndSetSemantics {
+                                role = Role.DropdownList
+                                contentDescription = "Santri $selectedSantriName, ketuk untuk mengganti"
                             }
                     )
                     ExposedDropdownMenu(
@@ -371,27 +401,30 @@ fun SetoranEditorScreen(
                         onDismissRequest = { santriMenuExpanded = false }
                     ) {
                         santriList.forEach { santri ->
+                            val badge = santriDailyBadges[santri.id]
+                            val label = if (badge != null) "${santri.name} ($badge)" else santri.name
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = santri.name,
+                                        text = label,
                                         fontWeight = if (santri.id == editorState.santriId) FontWeight.Bold else FontWeight.Normal
                                     )
                                 },
                                 onClick = {
-                                    onSantriChange(santri.id)
                                     santriMenuExpanded = false
+                                    onSantriChange(santri.id)
                                 }
                             )
                         }
                     }
                 }
 
-                // Inline validation banner (instead of hiding errors only in Snackbar)
+                // Inline validation banner
                 AnimatedVisibility(
                     visible = editorState.validationError != null,
                     enter = expandVertically() + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                    exit = shrinkVertically() + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                    exit = shrinkVertically(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
                 ) {
                     editorState.validationError?.let { err ->
                         Surface(
@@ -424,26 +457,87 @@ fun SetoranEditorScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 4 collapsible input cards (collapsed by default)
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CollapsibleInputCard(
-                        icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        title = "Ziyadah",
-                        summaryText = zSummaryText,
-                        summaryColor = zSummaryColor,
-                        isExpanded = EditorSection.ZIYADAH in editorState.expanded,
-                        onToggle = { onToggleSection(EditorSection.ZIYADAH) },
-                        footerText = zFooterText,
-                        footerColor = if (zParsed is QuranPages.ZiyadahParseResult.Error) {
-                            MaterialTheme.colorScheme.error
-                        } else if (zParsed is QuranPages.ZiyadahParseResult.Valid) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        hasValue = hasZiyadah,
-                        onClear = onClearZiyadah
+                // PRIMARY CARD: ZIYADAH (ALWAYS OPEN, MULTI-SESSION, DRAFT-FIRST)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Ziyadah",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            SemanticTagPill(
+                                text = if (editorState.ziyadahSessions.isNotEmpty()) {
+                                    "${editorState.ziyadahSessions.size} sesi · $totalCommittedZPages hal"
+                                } else {
+                                    "Multi-sesi"
+                                },
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                bold = true
+                            )
+                        }
+
+                        // Committed Ziyadah sessions strip (tap chip to edit/delete safely)
+                        if (editorState.ziyadahSessions.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                editorState.ziyadahSessions.forEachIndexed { idx, session ->
+                                    val isEditingThis = editorState.editingSessionIndex == idx
+                                    val chipLabel = if (session.timeLabel.isNotBlank()) {
+                                        "${session.zNotation}  ${session.timeLabel}"
+                                    } else {
+                                        session.zNotation
+                                    }
+                                    FilterChip(
+                                        selected = isEditingThis,
+                                        onClick = { onToggleEditZiyadahSession(idx) },
+                                        label = {
+                                            Text(
+                                                text = chipLabel,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFeatureSettings = "tnum"
+                                                )
+                                            )
+                                        },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            labelColor = MaterialTheme.colorScheme.onSurface,
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        // Hal. Mulai & Hal. Sampai steppers
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -451,6 +545,7 @@ fun SetoranEditorScreen(
                             NumericStepperWell(
                                 label = "Hal. Mulai",
                                 value = editorState.zStartText,
+                                isDraft = editorState.isZiyadahDraft,
                                 onValueChange = onZiyadahStartInput,
                                 canDecrement = canDecZStart,
                                 canIncrement = canIncZStart,
@@ -461,6 +556,7 @@ fun SetoranEditorScreen(
                             NumericStepperWell(
                                 label = "Hal. Sampai",
                                 value = editorState.zEndText,
+                                isDraft = editorState.isZiyadahDraft,
                                 onValueChange = onZiyadahEndInput,
                                 canDecrement = canDecZEnd,
                                 canIncrement = canIncZEnd,
@@ -469,175 +565,215 @@ fun SetoranEditorScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                    }
 
-                    CollapsibleInputCard(
-                        icon = Icons.Rounded.History,
-                        title = "Murojaah",
-                        summaryText = mSummaryText,
-                        summaryColor = mSummaryColor,
-                        isExpanded = EditorSection.MUROJAAH in editorState.expanded,
-                        onToggle = { onToggleSection(EditorSection.MUROJAAH) },
-                        footerText = mFooterText,
-                        footerColor = mSummaryColor,
-                        hasValue = hasMurojaah,
-                        onClear = onClearMurojaah
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Quick range presets + Kosongkan
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FlowRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf(0 to "1 hal", 1 to "+1 (2 hal)", 2 to "+2 (3 hal)").forEach { (delta, label) ->
+                                    val isSelected = activeDelta == delta
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { onApplyZiyadahQuickDelta(delta) },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                    fontFeatureSettings = "tnum"
+                                                )
+                                            )
+                                        },
+                                        shape = CircleShape,
+                                        border = null,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    )
+                                }
+                            }
+
+                            TextButton(
+                                onClick = onClearZiyadahInput,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Kosongkan",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+
+                        // Status hint + Commit / Delete editing session actions
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val hintText = when {
+                                isEditingChip && zParsed is QuranPages.ZiyadahParseResult.Valid ->
+                                    "Mengedit sesi · ${zParsed.range.formatConversion()} (${zParsed.range.count} hal)"
+                                editorState.isZiyadahDraft && zParsed is QuranPages.ZiyadahParseResult.Valid ->
+                                    "Draft saran: ${zParsed.range.formatConversion()} · ${editorState.draftHint}"
+                                zParsed is QuranPages.ZiyadahParseResult.Valid ->
+                                    "${zParsed.range.formatConversion()} · ${zParsed.range.count} hal"
+                                zParsed is QuranPages.ZiyadahParseResult.Error -> zParsed.message
+                                else -> "Kosong (hanya Murojaah / Wirid)"
+                            }
+                            val hintColor = when {
+                                zParsed is QuranPages.ZiyadahParseResult.Error -> MaterialTheme.colorScheme.error
+                                !editorState.isZiyadahDraft && zParsed is QuranPages.ZiyadahParseResult.Valid ->
+                                    MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+
+                            Text(
+                                text = hintText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = if (!editorState.isZiyadahDraft) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = hintColor
+                            )
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                CounterStepperWell(
-                                    label = "Jml Hal",
-                                    displayValue = editorState.mPages.toString(),
-                                    canDecrement = editorState.mPages > 0,
-                                    canIncrement = editorState.mPages < QuranPages.MAX_PAGE,
-                                    onDecrement = { onStepMurojaahPages(-1) },
-                                    onIncrement = { onStepMurojaahPages(1) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                CounterStepperWell(
-                                    label = "Pengulangan",
-                                    displayValue = "${editorState.mReps}x",
-                                    canDecrement = editorState.mReps > 0,
-                                    canIncrement = editorState.mReps < 50,
-                                    onDecrement = { onStepMurojaahReps(-1) },
-                                    onIncrement = { onStepMurojaahReps(1) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            // 2 rows x 3 chips so every preset comfortably meets 48dp hit target
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(1, 2, 3, 5, 7, 10).chunked(3).forEach { rowReps ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                if (isEditingChip) {
+                                    TextButton(
+                                        onClick = onDeleteEditingZiyadahSession,
+                                        colors = ButtonDefaults.textButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        )
                                     ) {
-                                        rowReps.forEach { rep ->
-                                            val isSelected = hasMurojaah && editorState.mReps == rep
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 48.dp)
-                                                    .clip(MaterialTheme.shapes.small)
-                                                    .background(
-                                                        if (isSelected) MaterialTheme.colorScheme.primary
-                                                        else MaterialTheme.colorScheme.surfaceContainerHigh
-                                                    )
-                                                    .toggleable(
-                                                        value = isSelected,
-                                                        role = Role.Checkbox,
-                                                        onValueChange = { onToggleMurojaahPreset(rep) }
-                                                    )
-                                                    .semantics { contentDescription = "Ulang $rep kali" }
-                                            ) {
-                                                Text(
-                                                    text = "${rep}x",
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        fontFeatureSettings = "tnum"
-                                                    ),
-                                                    color = if (isSelected) {
-                                                        MaterialTheme.colorScheme.onPrimary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
+                                        Text("Hapus sesi", fontWeight = FontWeight.Bold)
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                 }
-                            }
-                        }
-                    }
 
-                    CollapsibleInputCard(
-                        icon = Icons.Rounded.AutoStories,
-                        title = "Wirid (Juz)",
-                        summaryText = wSummaryText,
-                        summaryColor = wSummaryColor,
-                        isExpanded = EditorSection.WIRID in editorState.expanded,
-                        onToggle = { onToggleSection(EditorSection.WIRID) },
-                        footerText = wFooterText,
-                        footerColor = wSummaryColor,
-                        hasValue = hasWirid,
-                        onClear = onClearWirid,
-                        bringIntoViewOnExpand = true
-                    ) {
-                        // 5 columns x 6 rows so every juz tile comfortably meets 48x48dp touch target on 360dp phones
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            (1..30).toList().chunked(5).forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                FilledTonalButton(
+                                    onClick = onCommitZiyadahSession,
+                                    shapes = ButtonDefaults.shapes(),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                 ) {
-                                    rowItems.forEach { juz ->
-                                        val isSelected = juz in editorState.wiridJuz
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .clip(MaterialTheme.shapes.small)
-                                                .background(
-                                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                                                )
-                                                .toggleable(
-                                                    value = isSelected,
-                                                    role = Role.Checkbox,
-                                                    onValueChange = { onToggleWirid(juz) }
-                                                )
-                                                .semantics { contentDescription = "Juz $juz" }
-                                        ) {
-                                            Text(
-                                                text = juz.toString(),
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                color = if (isSelected) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = if (isEditingChip) "Perbarui Sesi" else "+ Tambah Sesi",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
                                 }
                             }
                         }
                     }
+                }
 
-                    CollapsibleInputCard(
-                        icon = Icons.Rounded.EditNote,
-                        title = "Catatan",
-                        summaryText = nSummaryText,
-                        summaryColor = nSummaryColor,
-                        isExpanded = EditorSection.NOTE in editorState.expanded,
-                        onToggle = { onToggleSection(EditorSection.NOTE) },
-                        footerText = nFooterText,
-                        footerColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        hasValue = hasNote,
-                        onClear = onClearNote,
-                        capSummaryUnderHalf = true,
-                        bringIntoViewOnExpand = true
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // SECONDARY: TAMBAHAN HARIAN · 1× / HARI (PROGRESSIVE CHIPS)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "TAMBAHAN HARIAN · 1× / HARI",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Tidak terduplikasi",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ProgressiveExtraChip(
+                        label = if (hasMurojaah) "✓ Murojaah · ${editorState.mPages}×${editorState.mReps}" else "+ Murojaah",
+                        filled = hasMurojaah,
+                        isOpen = editorState.openPanel == DailyExtraPanel.MUROJAAH,
+                        onClick = { onToggleExtraPanel(DailyExtraPanel.MUROJAAH) }
+                    )
+                    ProgressiveExtraChip(
+                        label = if (hasWirid) "✓ Wirid · ${QuranPages.formatWiridSummary(editorState.wiridJuz)}" else "+ Wirid",
+                        filled = hasWirid,
+                        isOpen = editorState.openPanel == DailyExtraPanel.WIRID,
+                        onClick = { onToggleExtraPanel(DailyExtraPanel.WIRID) }
+                    )
+                    ProgressiveExtraChip(
+                        label = if (hasNote) "✓ Catatan" else "+ Catatan",
+                        filled = hasNote,
+                        isOpen = editorState.openPanel == DailyExtraPanel.NOTE,
+                        onClick = { onToggleExtraPanel(DailyExtraPanel.NOTE) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Active progressive panel (critically-damped collapse to avoid spring overshoot)
+                val expandSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+                val collapseSpec = MaterialTheme.motionScheme.fastEffectsSpec<IntSize>()
+                val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                val fastFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+                Box(modifier = Modifier.bringIntoViewRequester(panelBringIntoView)) {
+                    AnimatedVisibility(
+                        visible = editorState.openPanel != null,
+                        enter = expandVertically(expandSpec) + fadeIn(fadeSpec),
+                        exit = shrinkVertically(collapseSpec) + fadeOut(fastFadeSpec)
                     ) {
-                        TextField(
-                            value = editorState.note,
-                            onValueChange = onNoteInput,
-                            placeholder = { Text("Mis. lancar, perbaiki mad") },
-                            singleLine = false,
-                            minLines = 1,
-                            maxLines = 3,
-                            shape = MaterialTheme.shapes.medium,
-                            colors = tonalTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        when (editorState.openPanel) {
+                            DailyExtraPanel.MUROJAAH -> {
+                                MurojaahPanelCard(
+                                    mPages = editorState.mPages,
+                                    mReps = editorState.mReps,
+                                    hasMurojaah = hasMurojaah,
+                                    onStepPages = onStepMurojaahPages,
+                                    onStepReps = onStepMurojaahReps,
+                                    onTogglePreset = onToggleMurojaahPreset,
+                                    onClear = onClearMurojaah
+                                )
+                            }
+                            DailyExtraPanel.WIRID -> {
+                                WiridPanelCard(
+                                    selectedJuz = editorState.wiridJuz,
+                                    onToggleJuz = onToggleWirid,
+                                    onClear = onClearWirid
+                                )
+                            }
+                            DailyExtraPanel.NOTE -> {
+                                NotePanelCard(
+                                    note = editorState.note,
+                                    hasNote = hasNote,
+                                    onNoteInput = onNoteInput,
+                                    onAppendTag = onAppendNoteTag,
+                                    onClear = onClearNote
+                                )
+                            }
+                            null -> Unit
+                        }
                     }
                 }
             }
@@ -648,9 +784,9 @@ fun SetoranEditorScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             shape = MaterialTheme.shapes.extraLarge,
-            title = { Text("Hapus entri setoran?") },
+            title = { Text("Hapus catatan harian?") },
             text = {
-                Text("Entri setoran milik ${selectedSantriName.ifBlank { "santri ini" }} pada ${DateUtils.formatShortDate(editorState.dateIso)} akan dihapus permanen.")
+                Text("Semua catatan setoran milik $selectedSantriName pada ${DateUtils.formatShortDate(editorState.dateIso)} akan dihapus permanen.")
             },
             confirmButton = {
                 Button(
@@ -681,7 +817,7 @@ fun SetoranEditorScreen(
             shape = MaterialTheme.shapes.extraLarge,
             title = { Text("Buang perubahan?") },
             text = {
-                Text("Perubahan pada entri setoran ini belum disimpan.")
+                Text("Perubahan pada catatan harian ini belum disimpan.")
             },
             confirmButton = {
                 Button(
@@ -707,170 +843,323 @@ fun SetoranEditorScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun CollapsibleInputCard(
-    icon: ImageVector,
-    title: String,
-    summaryText: String,
-    summaryColor: Color,
-    isExpanded: Boolean,
-    onToggle: () -> Unit,
-    footerText: String,
-    footerColor: Color,
-    hasValue: Boolean,
-    onClear: () -> Unit,
-    capSummaryUnderHalf: Boolean = false,
-    bringIntoViewOnExpand: Boolean = false,
-    content: @Composable () -> Unit
+private fun ProgressiveExtraChip(
+    label: String,
+    filled: Boolean,
+    isOpen: Boolean,
+    onClick: () -> Unit
 ) {
-    val bringIntoViewRequester = remember { BringIntoViewRequester() }
-    val rotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "chevRotation"
-    )
-    val expandSizeSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
-    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-
-    LaunchedEffect(isExpanded) {
-        if (isExpanded && bringIntoViewOnExpand) {
-            bringIntoViewRequester.bringIntoView()
-        }
+    val containerColor = when {
+        filled && isOpen -> MaterialTheme.colorScheme.primary
+        filled -> MaterialTheme.colorScheme.primaryContainer
+        isOpen -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.background
+    }
+    val labelColor = when {
+        filled && isOpen -> MaterialTheme.colorScheme.onPrimary
+        filled -> MaterialTheme.colorScheme.onPrimaryContainer
+        isOpen -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    FilterChip(
+        selected = isOpen || filled,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (filled || isOpen) FontWeight.Bold else FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        },
+        shape = if (filled) CircleShape else MaterialTheme.shapes.medium,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = containerColor,
+            labelColor = labelColor,
+            selectedContainerColor = containerColor,
+            selectedLabelColor = labelColor
+        ),
+        border = if (filled) {
+            null
+        } else {
+            FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = isOpen,
+                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                selectedBorderColor = MaterialTheme.colorScheme.primary,
+                borderWidth = 1.5.dp,
+                selectedBorderWidth = 1.5.dp
+            )
+        }
+    )
+}
+
+@Composable
+private fun MurojaahPanelCard(
+    mPages: Int,
+    mReps: Int,
+    hasMurojaah: Boolean,
+    onStepPages: (Int) -> Unit,
+    onStepReps: (Int) -> Unit,
+    onTogglePreset: (Int) -> Unit,
+    onClear: () -> Unit
+) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .bringIntoViewRequester(bringIntoViewRequester),
+        modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Surface(
-                onClick = onToggle,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .semantics {
-                        stateDescription = if (isExpanded) "Terbuka" else "Tertutup"
-                    }
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val rightMaxWidth = if (capSummaryUnderHalf) maxWidth * 0.45f else maxWidth * 0.56f
+                CounterStepperWell(
+                    label = "Jml Hal",
+                    displayValue = mPages.toString(),
+                    canDecrement = mPages > 0,
+                    canIncrement = mPages < QuranPages.MAX_PAGE,
+                    onDecrement = { onStepPages(-1) },
+                    onIncrement = { onStepPages(1) },
+                    modifier = Modifier.weight(1f)
+                )
+                CounterStepperWell(
+                    label = "Pengulangan",
+                    displayValue = "${mReps}x",
+                    canDecrement = mReps > 0,
+                    canIncrement = mReps < 50,
+                    onDecrement = { onStepReps(-1) },
+                    onIncrement = { onStepReps(1) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 2, 3, 5, 7, 10).chunked(3).forEach { rowReps ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .padding(end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.widthIn(max = rightMaxWidth),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = summaryText,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = summaryColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        rowReps.forEach { rep ->
+                            val isSelected = hasMurojaah && mReps == rep
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(20.dp)
-                                    .rotate(rotation)
-                            )
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(if (isSelected) CircleShape else MaterialTheme.shapes.medium)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                    .toggleable(
+                                        value = isSelected,
+                                        role = Role.Checkbox,
+                                        onValueChange = { onTogglePreset(rep) }
+                                    )
+                                    .clearAndSetSemantics {
+                                        role = Role.Checkbox
+                                        stateDescription = if (isSelected) "Dipilih" else "Tidak dipilih"
+                                        contentDescription = "Ulang $rep kali"
+                                    }
+                            ) {
+                                Text(
+                                    text = "${rep}x",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically(expandSizeSpec) + fadeIn(effectsSpec),
-                exit = shrinkVertically(expandSizeSpec) + fadeOut(fastEffectsSpec)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    content()
+            PanelFooterRow(
+                text = if (hasMurojaah) "Total ${mPages * mReps} halaman dibaca hari ini" else "Belum diisi",
+                hasValue = hasMurojaah,
+                onClear = onClear
+            )
+        }
+    }
+}
 
+@Composable
+private fun WiridPanelCard(
+    selectedJuz: List<Int>,
+    onToggleJuz: (Int) -> Unit,
+    onClear: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (1..30).toList().chunked(5).forEach { rowItems ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 40.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { juz ->
+                            val isSelected = juz in selectedJuz
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(if (isSelected) CircleShape else MaterialTheme.shapes.small)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    )
+                                    .toggleable(
+                                        value = isSelected,
+                                        role = Role.Checkbox,
+                                        onValueChange = { onToggleJuz(juz) }
+                                    )
+                                    .clearAndSetSemantics {
+                                        role = Role.Checkbox
+                                        stateDescription = if (isSelected) "Dipilih" else "Tidak dipilih"
+                                        contentDescription = "Juz $juz"
+                                    }
+                            ) {
+                                Text(
+                                    text = juz.toString(),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            PanelFooterRow(
+                text = if (selectedJuz.isNotEmpty()) {
+                    "${selectedJuz.size} juz dipilih untuk hari ini"
+                } else {
+                    "Ketuk nomor juz wirid hari ini"
+                },
+                hasValue = selectedJuz.isNotEmpty(),
+                onClear = onClear
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NotePanelCard(
+    note: String,
+    hasNote: Boolean,
+    onNoteInput: (String) -> Unit,
+    onAppendTag: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("Lancar", "Perbaiki mad", "Perlu ulang", "Mutqin").forEach { tag ->
+                    Surface(
+                        onClick = { onAppendTag(tag) },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         Text(
-                            text = footerText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = if (hasValue) FontWeight.SemiBold else FontWeight.Normal,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = footerColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 4.dp)
+                            text = "+ $tag",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
-                        TextButton(
-                            onClick = onClear,
-                            enabled = hasValue,
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text(
-                                text = "Bersihkan",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
                     }
                 }
             }
+
+            TextField(
+                value = note,
+                onValueChange = onNoteInput,
+                placeholder = { Text("Catatan harian santri (opsional)...") },
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = MaterialTheme.shapes.medium,
+                colors = tonalTextFieldColors(
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            PanelFooterRow(
+                text = "1 catatan per santri per hari",
+                hasValue = hasNote,
+                onClear = onClear
+            )
+        }
+    }
+}
+
+@Composable
+private fun PanelFooterRow(
+    text: String,
+    hasValue: Boolean,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(
+            onClick = onClear,
+            enabled = hasValue
+        ) {
+            Text("Bersihkan", fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -880,6 +1169,7 @@ private fun CollapsibleInputCard(
 private fun NumericStepperWell(
     label: String,
     value: String,
+    isDraft: Boolean,
     onValueChange: (String) -> Unit,
     canDecrement: Boolean,
     canIncrement: Boolean,
@@ -888,15 +1178,17 @@ private fun NumericStepperWell(
     modifier: Modifier = Modifier
 ) {
     val semantics = LocalSemanticPalette.current
+    val focusManager = LocalFocusManager.current
+
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = label,
@@ -915,10 +1207,12 @@ private fun NumericStepperWell(
                     enabled = canDecrement,
                     shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = semantics.stepperButtonContainer,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = semantics.stepperButtonContent
                     ),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(IconButtonDefaults.smallContainerSize())
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
@@ -930,25 +1224,34 @@ private fun NumericStepperWell(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 44.dp)
                         .clip(MaterialTheme.shapes.small)
-                        .background(semantics.stepperButtonContainer.copy(alpha = 0.55f)),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
                 ) {
                     if (value.isEmpty()) {
                         Text(
                             text = "—",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.clearAndSetSemantics {}
                         )
                     }
                     BasicTextField(
                         value = value,
                         onValueChange = onValueChange,
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         textStyle = MaterialTheme.typography.titleMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (isDraft) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                             fontFeatureSettings = "tnum"
@@ -966,10 +1269,12 @@ private fun NumericStepperWell(
                     enabled = canIncrement,
                     shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = semantics.stepperButtonContainer,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = semantics.stepperButtonContent
                     ),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(IconButtonDefaults.smallContainerSize())
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -997,12 +1302,12 @@ private fun CounterStepperWell(
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = label,
@@ -1021,10 +1326,12 @@ private fun CounterStepperWell(
                     enabled = canDecrement,
                     shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = semantics.stepperButtonContainer,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = semantics.stepperButtonContent
                     ),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(IconButtonDefaults.smallContainerSize())
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
@@ -1040,7 +1347,12 @@ private fun CounterStepperWell(
                         fontFeatureSettings = "tnum"
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
                 )
 
                 FilledTonalIconButton(
@@ -1048,10 +1360,12 @@ private fun CounterStepperWell(
                     enabled = canIncrement,
                     shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = semantics.stepperButtonContainer,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = semantics.stepperButtonContent
                     ),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(IconButtonDefaults.smallContainerSize())
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,

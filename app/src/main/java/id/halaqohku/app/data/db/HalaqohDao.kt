@@ -15,10 +15,13 @@ interface HalaqohDao {
     @Query("SELECT * FROM santri WHERE isActive = 1 ORDER BY name COLLATE NOCASE ASC")
     fun observeActiveSantri(): Flow<List<SantriEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT id, name, isActive FROM santri ORDER BY name COLLATE NOCASE ASC")
+    fun observeAllSantriSummary(): Flow<List<SantriIdName>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSantri(santri: SantriEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAllSantri(santri: List<SantriEntity>): List<Long>
 
     @Update
@@ -37,17 +40,42 @@ interface HalaqohDao {
     @Query("SELECT * FROM attendance WHERE dateIso = :dateIso")
     fun observeAttendanceForDate(dateIso: String): Flow<List<AttendanceEntity>>
 
+    @Query("SELECT * FROM attendance WHERE dateIso = :dateIso AND session = :session")
+    suspend fun getAttendanceForSession(dateIso: String, session: Int): List<AttendanceEntity>
+
+    @Query("SELECT DISTINCT dateIso FROM attendance WHERE dateIso >= :startIso AND dateIso <= :endIso")
+    fun observeAttendanceDatesInRange(startIso: String, endIso: String): Flow<List<String>>
+
     @Query("SELECT * FROM attendance WHERE santriId = :santriId AND dateIso = :dateIso AND session = :session LIMIT 1")
     suspend fun getAttendance(santriId: Long, dateIso: String, session: Int): AttendanceEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAttendance(entity: AttendanceEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllAttendance(entities: List<AttendanceEntity>)
+
     @Query("DELETE FROM attendance WHERE santriId = :santriId AND dateIso = :dateIso AND session = :session")
     suspend fun deleteAttendance(santriId: Long, dateIso: String, session: Int)
 
+    @Query("DELETE FROM attendance WHERE dateIso = :dateIso AND session = :session")
+    suspend fun deleteAttendanceForSession(dateIso: String, session: Int)
+
     @Query("DELETE FROM attendance")
     suspend fun deleteAllAttendance()
+
+    // --- Session Holidays ---
+    @Query("SELECT * FROM session_holidays WHERE dateIso >= :startIso AND dateIso <= :endIso")
+    fun observeHolidaysInRange(startIso: String, endIso: String): Flow<List<SessionHolidayEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHoliday(entity: SessionHolidayEntity)
+
+    @Query("DELETE FROM session_holidays WHERE dateIso = :dateIso AND session = :session")
+    suspend fun deleteHoliday(dateIso: String, session: Int)
+
+    @Query("DELETE FROM session_holidays")
+    suspend fun deleteAllHolidays()
 
     // --- Setoran Entries ---
     @Query(
@@ -58,6 +86,12 @@ interface HalaqohDao {
         """
     )
     fun observeSetoranForDate(dateIso: String): Flow<List<SetoranEntryEntity>>
+
+    @Query("SELECT * FROM setoran_entries WHERE santriId = :santriId AND dateIso = :dateIso ORDER BY createdAt ASC, id ASC")
+    suspend fun getSetoranForSantriOnDate(santriId: Long, dateIso: String): List<SetoranEntryEntity>
+
+    @Query("SELECT DISTINCT dateIso FROM setoran_entries WHERE dateIso >= :startIso AND dateIso <= :endIso")
+    fun observeSetoranDatesInRange(startIso: String, endIso: String): Flow<List<String>>
 
     @Query("SELECT * FROM setoran_entries WHERE id = :id LIMIT 1")
     suspend fun getSetoranById(id: Long): SetoranEntryEntity?
@@ -74,8 +108,21 @@ interface HalaqohDao {
     @Query("DELETE FROM setoran_entries WHERE id = :id")
     suspend fun deleteSetoranById(id: Long)
 
+    @Query("DELETE FROM setoran_entries WHERE santriId = :santriId AND dateIso = :dateIso")
+    suspend fun deleteSetoranForSantriOnDate(santriId: Long, dateIso: String)
+
     @Query("DELETE FROM setoran_entries")
     suspend fun deleteAllSetoran()
+
+    @Query(
+        """
+        SELECT santriId, MAX(dateIso) AS lastDateIso
+        FROM setoran_entries
+        WHERE dateIso <= :upToDateIso
+        GROUP BY santriId
+        """
+    )
+    fun observeLastSetoranDatePerSantri(upToDateIso: String): Flow<List<LastSetoranDateInfo>>
 
     /**
      * Latest Ziyadah end page for each santri ordered by dateIso DESC, createdAt DESC, id DESC.
@@ -96,6 +143,25 @@ interface HalaqohDao {
         """
     )
     fun observeLatestZiyadahPerSantri(): Flow<List<LastZiyadahInfo>>
+
+    @Query(
+        """
+        SELECT se.santriId AS santriId, se.zEnd AS zEnd
+        FROM setoran_entries se
+        WHERE se.zEnd IS NOT NULL
+          AND se.dateIso <= :upToDateIso
+          AND se.id = (
+              SELECT inner_se.id
+              FROM setoran_entries inner_se
+              WHERE inner_se.santriId = se.santriId
+                AND inner_se.zEnd IS NOT NULL
+                AND inner_se.dateIso <= :upToDateIso
+              ORDER BY inner_se.dateIso DESC, inner_se.createdAt DESC, inner_se.id DESC
+              LIMIT 1
+          )
+        """
+    )
+    fun observeLatestZiyadahUpTo(upToDateIso: String): Flow<List<LastZiyadahInfo>>
 
     @Query(
         """

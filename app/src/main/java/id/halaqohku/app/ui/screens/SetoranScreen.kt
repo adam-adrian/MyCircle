@@ -1,10 +1,16 @@
 package id.halaqohku.app.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,68 +21,207 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import id.halaqohku.app.data.db.SetoranEntryEntity
+import androidx.compose.ui.unit.sp
+import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.ui.components.InitialsBadge
+import id.halaqohku.app.ui.components.SemanticTagPill
+import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.HalaqohUiState
 import id.halaqohku.app.util.QuranPages
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SetoranScreen(
     uiState: HalaqohUiState,
-    onEditEntry: (SetoranEntryEntity) -> Unit,
-    onNewInput: () -> Unit,
+    onOpenSantriDaily: (santriId: Long) -> Unit,
+    onUnsetFullHoliday: () -> Unit,
+    onOpenSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
+    val semantics = LocalSemanticPalette.current
     val itemColors = ListItemDefaults.segmentedColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    )
+
+    val totalActive = uiState.santriList.size
+    val recordedActive = uiState.recordedActiveSantriCount
+    val pct = if (totalActive > 0) ((recordedActive * 100f) / totalActive).toInt().coerceIn(0, 100) else 0
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (totalActive > 0) (recordedActive.toFloat() / totalActive).coerceIn(0f, 1f) else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "setoranProgress"
     )
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
     ) {
-        item(key = "header") {
-            Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                Text(
-                    text = "Setoran",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+        // Editorial Status Strip on canvas
+        item(key = "status_strip") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            ) {
+                                append("$recordedActive")
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                append(" / $totalActive santri tercatat")
+                            }
+                        },
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum")
+                    )
+                    SemanticTagPill(
+                        text = "$pct%",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        bold = true
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedProgress)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "${uiState.totalZiyadahSessions} sesi Ziyadah (${uiState.totalZiyadahPages} hal)",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "·",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    Text(
+                        text = "Murojaah ${uiState.totalMurojaahPages} hal",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${uiState.setoranRows.size} entri pada tanggal ini · ketuk baris untuk edit",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
             }
         }
 
-        if (uiState.setoranRows.isEmpty() && !uiState.isLoading) {
-            item(key = "empty") {
+        // Full-day holiday banner
+        if (uiState.isFullHoliday) {
+            item(key = "holiday_banner") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Halaqoh diliburkan",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Hari ini ditandai libur seharian",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = onUnsetFullHoliday) {
+                            Text("Aktifkan", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Empty state when no santri exist
+        if (uiState.santriList.isEmpty() && uiState.doneSantri.isEmpty() && !uiState.isLoading) {
+            item(key = "empty_santri") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
@@ -87,136 +232,267 @@ fun SetoranScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                            imageVector = Icons.Rounded.Groups,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(32.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Belum ada setoran",
+                            text = "Belum ada santri",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Catat ziyadah, murojaah, atau wirid santri pada tanggal ini.",
+                            text = "Tambahkan anggota halaqoh lewat menu Pengaturan untuk mulai mencatat setoran.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         FilledTonalButton(
-                            onClick = onNewInput,
+                            onClick = onOpenSettings,
                             shapes = ButtonDefaults.shapes()
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
+                                imageVector = Icons.Rounded.Settings,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Input Setoran")
+                            Text("Buka Pengaturan")
                         }
                     }
                 }
             }
         } else {
-            itemsIndexed(
-                items = uiState.setoranRows,
-                key = { _, row -> row.entry.id }
-            ) { index, row ->
-                val entry = row.entry
-                val summary = buildSetoranSummary(entry)
+            // Section 1: Belum Setor (ordered by urgency)
+            if (uiState.todoSantri.isNotEmpty()) {
+                item(key = "header_todo") {
+                    SectionLabelRow(
+                        title = "BELUM SETOR",
+                        countText = uiState.todoSantri.size.toString(),
+                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+                    )
+                }
 
-                SegmentedListItem(
-                    selected = false,
-                    onClick = { onEditEntry(entry) },
-                    shapes = ListItemDefaults.segmentedShapes(
-                        index = index,
-                        count = uiState.setoranRows.size
-                    ),
-                    colors = itemColors,
-                    modifier = Modifier.semantics {
-                        onClick(label = "Edit setoran ${row.santriName}") {
-                            onEditEntry(entry)
-                            true
-                        }
-                    },
-                    leadingContent = {
-                        InitialsBadge(name = row.santriName, highlighted = true)
-                    },
-                    supportingContent = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(
+                    items = uiState.todoSantri,
+                    key = { _, todo -> "todo_${todo.santri.id}" }
+                ) { index, todo ->
+                    val subText = when (val days = todo.daysSinceLastSetoran) {
+                        null -> "Belum pernah setor"
+                        1L -> "Terakhir kemarin"
+                        else -> "Terakhir $days hari lalu"
+                    }
+
+                    SegmentedListItem(
+                        onClick = { onOpenSantriDaily(todo.santri.id) },
+                        shapes = ListItemDefaults.segmentedShapes(
+                            index = index,
+                            count = uiState.todoSantri.size
+                        ),
+                        colors = itemColors,
+                        leadingContent = {
+                            InitialsBadge(name = todo.santri.name, highlighted = false)
+                        },
+                        supportingContent = {
                             Text(
-                                text = summary,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Medium,
+                                text = subText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = if (todo.isUrgent) FontWeight.SemiBold else FontWeight.Normal,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = if (todo.isUrgent) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (entry.note.isNotBlank()) {
-                                Text(
-                                    text = entry.note,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    },
-                    content = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Input setoran ${todo.santri.name}",
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        content = {
                             Text(
-                                text = row.santriName,
-                                style = MaterialTheme.typography.titleSmall,
+                                text = todo.santri.name,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = entry.timeLabel,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 8.dp)
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                )
+                    )
+                }
+            }
+
+            // Section 2: Sudah Tercatat (1 card per santri)
+            if (uiState.doneSantri.isNotEmpty()) {
+                item(key = "header_done") {
+                    SectionLabelRow(
+                        title = "SUDAH TERCATAT",
+                        countText = "${uiState.doneSantri.size} santri · ${uiState.totalZiyadahSessions} sesi Z",
+                        modifier = Modifier.padding(
+                            top = if (uiState.todoSantri.isNotEmpty()) 18.dp else 4.dp,
+                            bottom = 6.dp
+                        )
+                    )
+                }
+
+                itemsIndexed(
+                    items = uiState.doneSantri,
+                    key = { _, row -> "done_${row.santriId}" }
+                ) { index, row ->
+                    val zSoft = semantics.soft(AttendanceStatus.H)
+                    val wSoft = semantics.soft(AttendanceStatus.I)
+
+                    SegmentedListItem(
+                        onClick = { onOpenSantriDaily(row.santriId) },
+                        shapes = ListItemDefaults.segmentedShapes(
+                            index = index,
+                            count = uiState.doneSantri.size
+                        ),
+                        colors = itemColors,
+                        leadingContent = {
+                            InitialsBadge(name = row.santriName, highlighted = true)
+                        },
+                        supportingContent = {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    row.ziyadahSessions.forEach { zs ->
+                                        SemanticTagPill(
+                                            text = "${zs.zNotation} · J${zs.zJuzEnd}",
+                                            containerColor = zSoft.container,
+                                            contentColor = zSoft.content,
+                                            bold = true
+                                        )
+                                    }
+                                    if (row.hasMurojaah) {
+                                        SemanticTagPill(
+                                            text = "${row.mPages} hal × ${row.mReps}",
+                                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    }
+                                    if (row.wiridJuz.isNotEmpty()) {
+                                        SemanticTagPill(
+                                            text = QuranPages.formatWiridSummary(row.wiridJuz),
+                                            containerColor = wSoft.container,
+                                            contentColor = wSoft.content
+                                        )
+                                    }
+                                }
+                                if (row.note.isNotBlank()) {
+                                    Text(
+                                        text = "\"${row.note}\"",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                                        color = MaterialTheme.colorScheme.outline,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Edit atau tambah setoran ${row.santriName}",
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        content = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = row.santriName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (row.ziyadahSessions.size > 1) {
+                                        SemanticTagPill(
+                                            text = "${row.ziyadahSessions.size}× Z",
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            bold = true
+                                        )
+                                    }
+                                    if (row.isArchived) {
+                                        SemanticTagPill(
+                                            text = "Arsip",
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (row.lastTimeLabel.isNotBlank()) {
+                                    Text(
+                                        text = row.lastTimeLabel,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
             }
         }
     }
 }
 
-private fun buildSetoranSummary(entry: SetoranEntryEntity): String {
-    val parts = mutableListOf<String>()
-    if (entry.zStart != null && entry.zEnd != null) {
-        val j1 = entry.zJuzStart ?: QuranPages.juzForPage(entry.zStart)
-        val j2 = entry.zJuzEnd ?: QuranPages.juzForPage(entry.zEnd)
-        val rangeStr = if (entry.zStart == entry.zEnd) {
-            "Hal ${entry.zStart}"
-        } else {
-            "Hal ${entry.zStart}–${entry.zEnd} (${entry.zCount}h)"
-        }
-        val juzStr = if (j1 == j2) "J.$j1" else "J.$j1-$j2"
-        parts.add("Z: $rangeStr · $juzStr")
+@Composable
+private fun SectionLabelRow(
+    title: String,
+    countText: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = countText,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.outline
+        )
     }
-    entry.murojaahFormatted?.let { parts.add("M: $it") }
-    if (entry.wiridJuz.isNotBlank()) {
-        val wiridList = QuranPages.parseWiridJuz(entry.wiridJuz)
-        if (wiridList.isNotEmpty()) {
-            parts.add("W: ${QuranPages.formatWiridSummary(wiridList)}")
-        }
-    }
-    return if (parts.isEmpty()) "Catatan" else parts.joinToString("  ·  ")
 }

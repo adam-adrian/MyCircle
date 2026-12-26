@@ -5,27 +5,60 @@ import id.halaqohku.app.data.db.AttendanceEntity
 import id.halaqohku.app.data.db.AttendanceExportRow
 import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.data.db.HalaqohDatabase
+import id.halaqohku.app.data.db.LastSetoranDateInfo
 import id.halaqohku.app.data.db.LastZiyadahInfo
 import id.halaqohku.app.data.db.SantriEntity
+import id.halaqohku.app.data.db.SantriIdName
+import id.halaqohku.app.data.db.SessionHolidayEntity
 import id.halaqohku.app.data.db.SetoranEntryEntity
 import id.halaqohku.app.data.db.SetoranExportRow
 import id.halaqohku.app.util.DateUtils
 import id.halaqohku.app.util.QuranPages
 import kotlinx.coroutines.flow.Flow
 
+data class ZiyadahSessionItem(
+    val id: Long? = null,
+    val timeLabel: String = "",
+    val createdAt: Long = 0L,
+    val zStart: Int,
+    val zEnd: Int
+) {
+    val zCount: Int get() = (zEnd - zStart + 1).coerceAtLeast(1)
+    val zJuzStart: Int get() = QuranPages.juzForPage(zStart)
+    val zJuzEnd: Int get() = QuranPages.juzForPage(zEnd)
+    val zNotation: String get() = if (zCount > 1) "$zStart+${zCount - 1}" else "$zStart"
+}
+
 class HalaqohRepository(private val database: HalaqohDatabase) {
     private val dao = database.dao()
 
     fun observeSantri(): Flow<List<SantriEntity>> = dao.observeActiveSantri()
 
+    fun observeAllSantriSummary(): Flow<List<SantriIdName>> = dao.observeAllSantriSummary()
+
     fun observeAttendanceForDate(dateIso: String): Flow<List<AttendanceEntity>> =
         dao.observeAttendanceForDate(dateIso)
+
+    fun observeAttendanceDatesInRange(startIso: String, endIso: String): Flow<List<String>> =
+        dao.observeAttendanceDatesInRange(startIso, endIso)
 
     fun observeSetoranForDate(dateIso: String): Flow<List<SetoranEntryEntity>> =
         dao.observeSetoranForDate(dateIso)
 
+    fun observeSetoranDatesInRange(startIso: String, endIso: String): Flow<List<String>> =
+        dao.observeSetoranDatesInRange(startIso, endIso)
+
+    fun observeHolidaysInRange(startIso: String, endIso: String): Flow<List<SessionHolidayEntity>> =
+        dao.observeHolidaysInRange(startIso, endIso)
+
+    fun observeLastSetoranDatePerSantri(upToDateIso: String): Flow<List<LastSetoranDateInfo>> =
+        dao.observeLastSetoranDatePerSantri(upToDateIso)
+
     fun observeLatestZiyadah(): Flow<List<LastZiyadahInfo>> =
         dao.observeLatestZiyadahPerSantri()
+
+    fun observeLatestZiyadahUpTo(upToDateIso: String): Flow<List<LastZiyadahInfo>> =
+        dao.observeLatestZiyadahUpTo(upToDateIso)
 
     fun observeAttendanceExportCount(dateIso: String?, monthPrefix: String?): Flow<Int> =
         dao.observeAttendanceExportCount(dateIso, monthPrefix)
@@ -74,6 +107,143 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
                 )
             }
         }
+    }
+
+    suspend fun markUnmarkedPresent(
+        santriIds: List<Long>,
+        dateIso: String,
+        session: Int
+    ): Int {
+        return database.withTransaction {
+            val existing = dao.getAttendanceForSession(dateIso, session).map { it.santriId }.toSet()
+            val now = System.currentTimeMillis()
+            val toInsert = santriIds
+                .filter { it !in existing }
+                .map { id ->
+                    AttendanceEntity(
+                        santriId = id,
+                        dateIso = dateIso,
+                        session = session,
+                        status = AttendanceStatus.H,
+                        updatedAt = now
+                    )
+                }
+            if (toInsert.isNotEmpty()) {
+                dao.upsertAllAttendance(toInsert)
+            }
+            toInsert.size
+        }
+    }
+
+    suspend fun clearSessionAttendance(dateIso: String, session: Int): List<AttendanceEntity> {
+        return database.withTransaction {
+            val previous = dao.getAttendanceForSession(dateIso, session)
+            if (previous.isNotEmpty()) {
+                dao.deleteAttendanceForSession(dateIso, session)
+            }
+            previous
+        }
+    }
+
+    suspend fun restoreSessionAttendance(entities: List<AttendanceEntity>) {
+        if (entities.isEmpty()) return
+        dao.upsertAllAttendance(entities)
+    }
+
+    suspend fun setSessionHoliday(dateIso: String, session: Int, isHoliday: Boolean) {
+        if (isHoliday) {
+            dao.insertHoliday(SessionHolidayEntity(dateIso = dateIso, session = session))
+        } else {
+            dao.deleteHoliday(dateIso = dateIso, session = session)
+        }
+    }
+
+    suspend fun setFullDayHoliday(dateIso: String, isHoliday: Boolean) {
+        database.withTransaction {
+            setSessionHoliday(dateIso, 1, isHoliday)
+            setSessionHoliday(dateIso, 2, isHoliday)
+        }
+    }
+
+    suspend fun getSetoranForSantriOnDate(santriId: Long, dateIso: String): List<SetoranEntryEntity> =
+        dao.getSetoranForSantriOnDate(santriId, dateIso)
+
+    /**
+     * Atomically replaces all daily setoran rows for (santriId, dateIso):
+     * - Multiple Ziyadah sessions are stored as separate rows preserving their timestamps.
+     * - Murojaah, Wirid, and Note are stored strictly 1x/day (attached to the first row, or a standalone row if no Ziyadah).
+     */
+    suspend fun saveSantriDailyRecord(
+        santriId: Long,
+        dateIso: String,
+        ziyadahSessions: List<ZiyadahSessionItem>,
+        mPages: Int?,
+        mReps: Int?,
+        wiridJuzList: List<Int>,
+        note: String
+    ) {
+        val validMPages = mPages?.takeIf { it > 0 && (mReps ?: 0) > 0 }
+        val validMReps = mReps?.takeIf { it > 0 && (mPages ?: 0) > 0 }
+        val wiridStr = QuranPages.formatWiridJuz(wiridJuzList)
+        val cleanNote = note.trim()
+        val hasDailyExtras = validMPages != null || wiridStr.isNotEmpty() || cleanNote.isNotEmpty()
+        val nowMs = System.currentTimeMillis()
+        val nowLabel = DateUtils.nowTimeLabel()
+
+        database.withTransaction {
+            dao.deleteSetoranForSantriOnDate(santriId, dateIso)
+            val rowsToInsert = when {
+                ziyadahSessions.isNotEmpty() -> {
+                    ziyadahSessions.mapIndexed { idx, session ->
+                        val isFirst = idx == 0
+                        SetoranEntryEntity(
+                            santriId = santriId,
+                            dateIso = dateIso,
+                            timeLabel = session.timeLabel.ifBlank { nowLabel },
+                            createdAt = if (session.createdAt > 0L) session.createdAt else nowMs + idx,
+                            zStart = session.zStart,
+                            zEnd = session.zEnd,
+                            zCount = session.zCount,
+                            zJuzStart = session.zJuzStart,
+                            zJuzEnd = session.zJuzEnd,
+                            zNotation = session.zNotation,
+                            mPages = if (isFirst) validMPages else null,
+                            mReps = if (isFirst) validMReps else null,
+                            wiridJuz = if (isFirst) wiridStr else "",
+                            note = if (isFirst) cleanNote else ""
+                        )
+                    }
+                }
+                hasDailyExtras -> {
+                    listOf(
+                        SetoranEntryEntity(
+                            santriId = santriId,
+                            dateIso = dateIso,
+                            timeLabel = nowLabel,
+                            createdAt = nowMs,
+                            zStart = null,
+                            zEnd = null,
+                            zCount = 0,
+                            zJuzStart = null,
+                            zJuzEnd = null,
+                            zNotation = "",
+                            mPages = validMPages,
+                            mReps = validMReps,
+                            wiridJuz = wiridStr,
+                            note = cleanNote
+                        )
+                    )
+                }
+                else -> emptyList()
+            }
+            if (rowsToInsert.isNotEmpty()) {
+                dao.insertAllSetoran(rowsToInsert)
+            }
+        }
+    }
+
+    suspend fun deleteSantriDailyRecord(santriId: Long, dateIso: String) {
+        dao.deleteSetoranForSantriOnDate(santriId, dateIso)
     }
 
     suspend fun getLatestZiyadahEnd(santriId: Long): Int? =
@@ -154,6 +324,7 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
         database.withTransaction {
             dao.deleteAllAttendance()
             dao.deleteAllSetoran()
+            dao.deleteAllHolidays()
         }
     }
 }
