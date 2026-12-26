@@ -550,6 +550,7 @@ fun MainScaffold(
                     onSantriChange = halaqohVm::onEditorSantriChange,
                     onZiyadahStartInput = halaqohVm::onZiyadahStartInput,
                     onZiyadahEndInput = halaqohVm::onZiyadahEndInput,
+                    onZiyadahNoteInput = halaqohVm::onZiyadahNoteInput,
                     onStepZiyadahStart = halaqohVm::stepZiyadahStart,
                     onStepZiyadahEnd = halaqohVm::stepZiyadahEnd,
                     onApplyZiyadahQuickDelta = halaqohVm::applyZiyadahQuickDelta,
@@ -557,16 +558,12 @@ fun MainScaffold(
                     onCommitZiyadahSession = halaqohVm::commitZiyadahSession,
                     onToggleEditZiyadahSession = halaqohVm::toggleEditZiyadahSession,
                     onDeleteEditingZiyadahSession = halaqohVm::deleteEditingZiyadahSession,
-                    onToggleExtraPanel = halaqohVm::toggleExtraPanel,
                     onStepMurojaahPages = halaqohVm::stepMurojaahPages,
                     onStepMurojaahReps = halaqohVm::stepMurojaahReps,
                     onToggleMurojaahPreset = halaqohVm::toggleMurojaahPreset,
                     onClearMurojaah = halaqohVm::clearEditorMurojaah,
                     onToggleWirid = halaqohVm::toggleEditorWirid,
-                    onClearWirid = halaqohVm::clearEditorWirid,
-                    onNoteInput = halaqohVm::onEditorNoteInput,
-                    onAppendNoteTag = halaqohVm::appendNoteQuickTag,
-                    onClearNote = halaqohVm::clearEditorNote
+                    onClearWirid = halaqohVm::clearEditorWirid
                 )
             }
         }

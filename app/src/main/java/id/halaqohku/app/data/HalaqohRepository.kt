@@ -21,7 +21,8 @@ data class ZiyadahSessionItem(
     val timeLabel: String = "",
     val createdAt: Long = 0L,
     val zStart: Int,
-    val zEnd: Int
+    val zEnd: Int,
+    val note: String = ""
 ) {
     val zCount: Int get() = (zEnd - zStart + 1).coerceAtLeast(1)
     val zJuzStart: Int get() = QuranPages.juzForPage(zStart)
@@ -170,8 +171,8 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
 
     /**
      * Atomically replaces all daily setoran rows for (santriId, dateIso):
-     * - Multiple Ziyadah sessions are stored as separate rows preserving their timestamps.
-     * - Murojaah, Wirid, and Note are stored strictly 1x/day (attached to the first row, or a standalone row if no Ziyadah).
+     * - Multiple Ziyadah sessions are stored as separate rows preserving their timestamps and per-session notes.
+     * - Murojaah and Wirid are stored strictly 1x/day (attached to the first row, or a standalone row if no Ziyadah).
      */
     suspend fun saveSantriDailyRecord(
         santriId: Long,
@@ -180,7 +181,7 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
         mPages: Int?,
         mReps: Int?,
         wiridJuzList: List<Int>,
-        note: String
+        note: String = ""
     ) {
         val validMPages = mPages?.takeIf { it > 0 && (mReps ?: 0) > 0 }
         val validMReps = mReps?.takeIf { it > 0 && (mPages ?: 0) > 0 }
@@ -210,7 +211,7 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
                             mPages = if (isFirst) validMPages else null,
                             mReps = if (isFirst) validMReps else null,
                             wiridJuz = if (isFirst) wiridStr else "",
-                            note = if (isFirst) cleanNote else ""
+                            note = session.note.trim()
                         )
                     }
                 }
