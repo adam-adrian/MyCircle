@@ -295,7 +295,7 @@ fun SetoranEditorScreen(
                                         focusManager.clearFocus()
                                         onSave()
                                     },
-                                    enabled = !editorState.isSaving,
+                                    enabled = editorState.canSave,
                                     shapes = ButtonDefaults.shapes(),
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                                     modifier = Modifier.heightIn(min = 44.dp)
@@ -797,7 +797,7 @@ fun SetoranEditorScreen(
                                 focusManager.clearFocus()
                                 onSaveAndNext()
                             },
-                            enabled = !editorState.isSaving,
+                            enabled = editorState.canSave,
                             shapes = ButtonDefaults.shapes(),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,

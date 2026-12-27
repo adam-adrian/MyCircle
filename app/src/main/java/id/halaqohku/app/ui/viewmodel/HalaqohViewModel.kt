@@ -56,7 +56,33 @@ data class SetoranEditorState(
     val isSaving: Boolean = false,
     val isDirty: Boolean = false,
     val validationError: String? = null
-)
+) {
+    /**
+     * Enables Save / Save & Next only when there is at least one valid piece of data to persist
+     * (never an empty form, untouched draft alone, or invalid Ziyadah range).
+     */
+    val canSave: Boolean
+        get() {
+            if (isSaving) return false
+            val shouldCheckPending = !isZiyadahDraft || editingSessionIndex != null
+            val hasPendingInput = zStartText.isNotBlank() || zEndText.isNotBlank()
+            val pendingResult = if (shouldCheckPending && hasPendingInput) {
+                QuranPages.parseZiyadahRange(zStartText, zEndText)
+            } else {
+                QuranPages.ZiyadahParseResult.Empty
+            }
+            if (pendingResult is QuranPages.ZiyadahParseResult.Error) return false
+
+            val hasPendingValidZiyadah = pendingResult is QuranPages.ZiyadahParseResult.Valid
+            val hasMurojaah = mPages > 0 && mReps > 0
+            val hasStandaloneNote = zNoteText.isNotBlank() && ziyadahSessions.isEmpty()
+            return ziyadahSessions.isNotEmpty() ||
+                hasPendingValidZiyadah ||
+                hasMurojaah ||
+                wiridJuz.isNotEmpty() ||
+                hasStandaloneNote
+        }
+}
 
 data class SessionCounts(
     val hadir: Int = 0,
