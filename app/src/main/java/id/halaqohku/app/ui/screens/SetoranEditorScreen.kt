@@ -250,12 +250,11 @@ fun SetoranEditorScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (editorState.hadExisting) {
-                                    FilledTonalIconButton(
+                                    IconButton(
                                         onClick = { showDeleteConfirm = true },
                                         enabled = !editorState.isSaving,
                                         shapes = IconButtonDefaults.shapes(),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        colors = IconButtonDefaults.iconButtonColors(
                                             contentColor = MaterialTheme.colorScheme.error
                                         ),
                                         modifier = Modifier.minimumInteractiveComponentSize()
@@ -263,7 +262,7 @@ fun SetoranEditorScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
                                             contentDescription = "Hapus catatan",
-                                            modifier = Modifier.size(21.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
                                 }
