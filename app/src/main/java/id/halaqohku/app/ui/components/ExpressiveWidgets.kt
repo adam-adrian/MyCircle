@@ -190,22 +190,20 @@ fun PredictiveBackContainer(
 /**
  * Compact month trigger top bar:
  * - Left: "Desember 2026 ▾" opening the native M3 DatePickerDialog
- * - Right: conditional "Hari ini" jump pill + Settings button
+ * - Right: conditional "Pekan ini" scroll-back pill + Settings button
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HalaqohMonthTopBar(
     visibleMonth: YearMonth,
     visibleWeekStartIso: String,
-    selectedDateIso: String,
     onOpenDatePicker: () -> Unit,
-    onJumpToday: () -> Unit,
+    onJumpCurrentWeek: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val todayIso = DateUtils.todayIso()
-    val todayWeekStart = DateUtils.weekStartIso(todayIso)
-    val isTodayVisible = selectedDateIso == todayIso && visibleWeekStartIso == todayWeekStart
+    val todayWeekStart = DateUtils.weekStartIso(DateUtils.todayIso())
+    val isCurrentWeekVisible = visibleWeekStartIso == todayWeekStart
     val monthLabel = DateUtils.formatMonthLabel(visibleMonth)
 
     TopAppBar(
@@ -250,12 +248,12 @@ fun HalaqohMonthTopBar(
         },
         actions = {
             AnimatedVisibility(
-                visible = !isTodayVisible,
+                visible = !isCurrentWeekVisible,
                 enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
             ) {
                 FilledTonalButton(
-                    onClick = onJumpToday,
+                    onClick = onJumpCurrentWeek,
                     shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -267,7 +265,7 @@ fun HalaqohMonthTopBar(
                         .heightIn(min = 36.dp)
                 ) {
                     Text(
-                        text = "Hari ini",
+                        text = "Pekan ini",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
@@ -298,7 +296,7 @@ private const val WEEK_PAGER_COUNT = 1001
 @Composable
 fun WeekStrip(
     selectedDateIso: String,
-    jumpTodayTick: Int,
+    jumpCurrentWeekTick: Int,
     calendarWindow: CalendarWindowData,
     forAbsen: Boolean,
     onSelectDate: (String) -> Unit,
@@ -318,11 +316,18 @@ fun WeekStrip(
         pageCount = { WEEK_PAGER_COUNT }
     )
 
-    // Keep pager aligned whenever selectedDateIso jumps via DatePicker or "Hari ini"
-    LaunchedEffect(selectedDateIso, jumpTodayTick) {
+    // Keep pager aligned whenever selectedDateIso changes via DatePicker
+    LaunchedEffect(selectedDateIso) {
         val targetPage = pageForDate(selectedDateIso)
         if (pagerState.currentPage != targetPage) {
             pagerState.animateScrollToPage(targetPage)
+        }
+    }
+
+    // Scroll back to the current week without changing selectedDateIso
+    LaunchedEffect(jumpCurrentWeekTick) {
+        if (jumpCurrentWeekTick > 0 && pagerState.currentPage != WEEK_PAGER_CENTER) {
+            pagerState.animateScrollToPage(WEEK_PAGER_CENTER)
         }
     }
 

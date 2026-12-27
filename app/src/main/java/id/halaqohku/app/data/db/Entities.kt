@@ -106,16 +106,19 @@ data class SetoranEntryEntity(
 }
 
 /**
- * Marks a specific halaqoh session (1 or 2) on a date as holiday.
- * Both sessions marked = full-day holiday; one session marked = half-day holiday.
+ * Overrides a specific halaqoh session (1 or 2) holiday state on a date.
+ * - No row: falls back to default (Saturday & Sunday = holiday, Mon–Fri = active).
+ * - isHoliday = true: forced holiday override (e.g. weekday holiday).
+ * - isHoliday = false: forced active override (e.g. weekend makeup session).
  */
 @Entity(
     tableName = "session_holidays",
     primaryKeys = ["dateIso", "session"]
 )
 data class SessionHolidayEntity(
-    val dateIso: String, // yyyy-MM-dd
-    val session: Int     // 1 or 2
+    val dateIso: String,       // yyyy-MM-dd
+    val session: Int,          // 1 or 2
+    val isHoliday: Boolean = true
 )
 
 data class LastZiyadahInfo(

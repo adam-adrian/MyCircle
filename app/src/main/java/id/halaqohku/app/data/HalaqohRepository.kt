@@ -152,10 +152,16 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
     }
 
     suspend fun setSessionHoliday(dateIso: String, session: Int, isHoliday: Boolean) {
-        if (isHoliday) {
-            dao.insertHoliday(SessionHolidayEntity(dateIso = dateIso, session = session))
-        } else {
+        if (isHoliday == DateUtils.isWeekend(dateIso)) {
             dao.deleteHoliday(dateIso = dateIso, session = session)
+        } else {
+            dao.insertHoliday(
+                SessionHolidayEntity(
+                    dateIso = dateIso,
+                    session = session,
+                    isHoliday = isHoliday
+                )
+            )
         }
     }
 

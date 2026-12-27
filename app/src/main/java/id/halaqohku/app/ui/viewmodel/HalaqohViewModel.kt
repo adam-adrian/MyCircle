@@ -119,10 +119,12 @@ data class CalendarWindowData(
     val month: YearMonth = DateUtils.yearMonthOf(DateUtils.todayIso()),
     val setoranDates: Set<String> = emptySet(),
     val attendanceDates: Set<String> = emptySet(),
-    val holidaysByDate: Map<String, Set<Int>> = emptyMap()
+    val holidayOverridesByDate: Map<String, Map<Int, Boolean>> = emptyMap()
 ) {
-    fun isSessionHoliday(dateIso: String, session: Int): Boolean =
-        holidaysByDate[dateIso]?.contains(session) == true
+    fun isSessionHoliday(dateIso: String, session: Int): Boolean {
+        val override = holidayOverridesByDate[dateIso]?.get(session)
+        return override ?: DateUtils.isWeekend(dateIso)
+    }
 
     fun isFullHoliday(dateIso: String): Boolean =
         isSessionHoliday(dateIso, 1) && isSessionHoliday(dateIso, 2)
@@ -143,7 +145,7 @@ data class CalendarWindowData(
 data class HalaqohUiState(
     val selectedDateIso: String = DateUtils.todayIso(),
     val visibleWeekStartIso: String = DateUtils.weekStartIso(DateUtils.todayIso()),
-    val jumpTodayTick: Int = 0,
+    val jumpCurrentWeekTick: Int = 0,
     val selectedSession: Int = 1,
     val settings: AppSettings = AppSettings(),
     val santriList: List<SantriEntity> = emptyList(),
@@ -185,7 +187,7 @@ class HalaqohViewModel(
         savedStateHandle.get<String>(KEY_SELECTED_DATE) ?: DateUtils.todayIso()
     )
     private val visibleWeekStart = MutableStateFlow(DateUtils.weekStartIso(selectedDate.value))
-    private val jumpTodayTick = MutableStateFlow(0)
+    private val jumpCurrentWeekTick = MutableStateFlow(0)
     private val selectedSession = MutableStateFlow(
         savedStateHandle.get<Int>(KEY_SELECTED_SESSION)?.takeIf { it == 1 || it == 2 } ?: 1
     )
@@ -209,13 +211,14 @@ class HalaqohViewModel(
             repository.observeAttendanceDatesInRange(startIso, endIso),
             repository.observeHolidaysInRange(startIso, endIso)
         ) { setDates, attDates, holidays ->
-            val holidayMap = holidays.groupBy({ it.dateIso }, { it.session })
-                .mapValues { it.value.toSet() }
+            val holidayMap = holidays
+                .groupBy { it.dateIso }
+                .mapValues { (_, list) -> list.associate { it.session to it.isHoliday } }
             CalendarWindowData(
                 month = ym,
                 setoranDates = setDates.toSet(),
                 attendanceDates = attDates.toSet(),
-                holidaysByDate = holidayMap
+                holidayOverridesByDate = holidayMap
             )
         }
     }
@@ -225,7 +228,7 @@ class HalaqohViewModel(
         setoranForDate,
         lastSetoranDateMap,
         latestZiyadahUpTo,
-        combine(calendarWindowFlow, visibleWeekStart, jumpTodayTick) { cw, ws, tick ->
+        combine(calendarWindowFlow, visibleWeekStart, jumpCurrentWeekTick) { cw, ws, tick ->
             Triple(cw, ws, tick)
         }
     ) { att, set, lastDates, latestZ, (calWindow, weekStart, tick) ->
@@ -313,7 +316,7 @@ class HalaqohViewModel(
         HalaqohUiState(
             selectedDateIso = dateIso,
             visibleWeekStartIso = dateData.visibleWeekStartIso,
-            jumpTodayTick = dateData.jumpTodayTick,
+            jumpCurrentWeekTick = dateData.jumpCurrentWeekTick,
             selectedSession = session,
             settings = settings,
             santriList = santriList,
@@ -333,7 +336,7 @@ class HalaqohViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = HalaqohUiState(
             selectedDateIso = selectedDate.value,
             selectedSession = selectedSession.value
@@ -347,7 +350,7 @@ class HalaqohViewModel(
         val latestZiyadah: List<id.halaqohku.app.data.db.LastZiyadahInfo>,
         val calendarWindow: CalendarWindowData,
         val visibleWeekStartIso: String,
-        val jumpTodayTick: Int
+        val jumpCurrentWeekTick: Int
     )
 
     fun selectDateIso(dateIso: String) {
@@ -360,10 +363,20 @@ class HalaqohViewModel(
     fun selectToday() {
         val today = DateUtils.todayIso()
         selectDateIso(today)
-        jumpTodayTick.update { it + 1 }
+        jumpCurrentWeekTick.update { it + 1 }
         viewModelScope.launch {
             _events.send(HalaqohUiEvent.ShowMessage("Kembali ke ${DateUtils.formatDisplayDate(today)}"))
         }
+    }
+
+    /**
+     * Scrolls the week strip back to the current week without changing selectedDateIso.
+     */
+    fun jumpToCurrentWeek() {
+        val todayWeekStart = DateUtils.weekStartIso(DateUtils.todayIso())
+        visibleWeekStart.value = todayWeekStart
+        calendarMonth.value = DateUtils.yearMonthOf(DateUtils.shiftDays(todayWeekStart, 3))
+        jumpCurrentWeekTick.update { it + 1 }
     }
 
     fun shiftCalendarMonth(deltaMonths: Long) {

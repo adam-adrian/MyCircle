@@ -211,7 +211,7 @@ fun SetoranScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Hari ini ditandai libur seharian",
+                                text = "Halaqoh libur seharian",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -44,6 +44,11 @@ object DateUtils {
         DayOfWeek.SUNDAY -> "Ahd"
     }
 
+    fun isWeekend(iso: String): Boolean {
+        val dow = parseIso(iso).dayOfWeek
+        return dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY
+    }
+
     fun dayOfMonth(iso: String): Int = parseIso(iso).dayOfMonth
 
     fun yearMonthOf(iso: String): YearMonth = YearMonth.from(parseIso(iso))

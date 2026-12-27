@@ -277,17 +277,16 @@ fun MainScaffold(
                             HalaqohMonthTopBar(
                                 visibleMonth = halaqohState.calendarWindow.month,
                                 visibleWeekStartIso = halaqohState.visibleWeekStartIso,
-                                selectedDateIso = halaqohState.selectedDateIso,
                                 onOpenDatePicker = {
                                     halaqohVm.syncCalendarMonthToSelectedDate()
                                     showDatePicker = true
                                 },
-                                onJumpToday = halaqohVm::selectToday,
+                                onJumpCurrentWeek = halaqohVm::jumpToCurrentWeek,
                                 onOpenSettings = { subScreen = SubScreen.SETTINGS }
                             )
                             WeekStrip(
                                 selectedDateIso = halaqohState.selectedDateIso,
-                                jumpTodayTick = halaqohState.jumpTodayTick,
+                                jumpCurrentWeekTick = halaqohState.jumpCurrentWeekTick,
                                 calendarWindow = halaqohState.calendarWindow,
                                 forAbsen = isAbsenTab,
                                 onSelectDate = halaqohVm::selectDateIso,
