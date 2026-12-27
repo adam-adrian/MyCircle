@@ -40,8 +40,11 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.LibraryAddCheck
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +57,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -61,6 +65,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -143,6 +149,7 @@ fun SetoranEditorScreen(
     val activeSheet = DailyExtraSheet.entries.firstOrNull { it.name == activeSheetName }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    var showSaveSheet by rememberSaveable { mutableStateOf(false) }
 
     val attemptClose = {
         if (!editorState.isSaving) {
@@ -204,7 +211,7 @@ fun SetoranEditorScreen(
                     .fillMaxSize()
                     .imePadding()
             ) {
-                // Sticky two-line editorial header (Hapus right beside Simpan)
+                // Sticky editorial header: tonal close + Hapus + SplitButton(Simpan | ⋮), full-width date below
                 Surface(
                     color = headerBg,
                     modifier = Modifier.fillMaxWidth()
@@ -214,70 +221,41 @@ fun SetoranEditorScreen(
                             .fillMaxWidth()
                             .statusBarsPadding()
                             .padding(horizontal = 16.dp)
-                            .padding(top = 6.dp, bottom = 12.dp)
+                            .padding(top = 8.dp, bottom = 12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = attemptClose,
-                                enabled = !editorState.isSaving,
-                                shapes = IconButtonDefaults.shapes(),
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Tutup editor",
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(2.dp))
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = 4.dp)
+                            FilledTonalIconButton(
+                                onClick = attemptClose,
+                                enabled = !editorState.isSaving,
+                                shapes = IconButtonDefaults.shapes(),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Text(
-                                    text = if (editorState.hadExisting) "EDIT" else "BARU",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 0.8.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = DateUtils.formatDisplayDate(editorState.dateIso),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Tutup editor",
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(8.dp))
-
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (editorState.hadExisting) {
-                                    IconButton(
+                                    FilledTonalIconButton(
                                         onClick = { showDeleteConfirm = true },
                                         enabled = !editorState.isSaving,
                                         shapes = IconButtonDefaults.shapes(),
-                                        colors = IconButtonDefaults.iconButtonColors(
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                             contentColor = MaterialTheme.colorScheme.error
                                         ),
                                         modifier = Modifier.minimumInteractiveComponentSize()
@@ -285,45 +263,106 @@ fun SetoranEditorScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
                                             contentDescription = "Hapus catatan",
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(21.dp)
                                         )
                                     }
                                 }
 
-                                Button(
-                                    onClick = {
-                                        focusManager.clearFocus()
-                                        onSave()
+                                SplitButtonLayout(
+                                    leadingButton = {
+                                        SplitButtonDefaults.LeadingButton(
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                onSave()
+                                            },
+                                            enabled = editorState.canSave,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                                        ) {
+                                            if (editorState.isSaving) {
+                                                CircularWavyProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    color = MaterialTheme.colorScheme.onPrimary
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = "Simpan",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                     },
-                                    enabled = editorState.canSave,
-                                    shapes = ButtonDefaults.shapes(),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                                    modifier = Modifier.heightIn(min = 44.dp)
-                                ) {
-                                    if (editorState.isSaving) {
-                                        CircularWavyProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "Simpan",
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
+                                    trailingButton = {
+                                        SplitButtonDefaults.TrailingButton(
+                                            checked = showSaveSheet,
+                                            onCheckedChange = { checked ->
+                                                focusManager.clearFocus()
+                                                showSaveSheet = checked
+                                            },
+                                            enabled = editorState.canSave,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier.semantics {
+                                                contentDescription = "Opsi simpan lainnya"
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
-                                }
+                                )
                             }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = if (editorState.hadExisting) "EDIT" else "BARU",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = DateUtils.formatDisplayDate(editorState.dateIso),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
 
-                // Scrollable body
+                // Scrollable body (extra room with sticky bottom bar removed)
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(scrollState)
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp)
-                        .padding(top = 4.dp, bottom = 20.dp),
+                        .padding(top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // Validation error banner
@@ -780,42 +819,43 @@ fun SetoranEditorScreen(
                         }
                     }
                 }
+            }
+        }
+    }
 
-                // Sticky bottom bar: single Simpan & Lanjut button (no chevron)
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                onSaveAndNext()
-                            },
-                            enabled = editorState.canSave,
-                            shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                        ) {
-                            Text(
-                                text = "Simpan & Lanjut",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold
-                                )
-                            )
-                        }
+    // Save options ModalBottomSheet (triggered from SplitButton trailing ⋮)
+    if (showSaveSheet) {
+        val saveSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSaveSheet = false },
+            sheetState = saveSheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
+            ) {
+                SaveOptionSheetRow(
+                    icon = Icons.Rounded.Save,
+                    title = "Simpan",
+                    subtitle = "Simpan lalu kembali ke daftar",
+                    onClick = {
+                        showSaveSheet = false
+                        onSave()
                     }
-                }
+                )
+                SaveOptionSheetRow(
+                    icon = Icons.Rounded.LibraryAddCheck,
+                    title = "Simpan & lanjut",
+                    subtitle = "Simpan lalu buka santri berikutnya",
+                    onClick = {
+                        showSaveSheet = false
+                        onSaveAndNext()
+                    }
+                )
             }
         }
     }
@@ -1399,6 +1439,53 @@ private fun WiridSheetContent(
                 .heightIn(min = 48.dp)
         ) {
             Text("Selesai")
+        }
+    }
+}
+
+@Composable
+private fun SaveOptionSheetRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
