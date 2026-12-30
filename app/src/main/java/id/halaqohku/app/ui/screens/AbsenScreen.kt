@@ -20,9 +20,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -241,15 +244,17 @@ fun AbsenScreen(
 
                                 DropdownMenu(
                                     expanded = sessionMenuExpanded,
-                                    onDismissRequest = { sessionMenuExpanded = false }
+                                    onDismissRequest = { sessionMenuExpanded = false },
+                                    shape = MaterialTheme.shapes.large,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text("Liburkan $activeSessionName") },
-                                        trailingIcon = {
-                                            Text(
-                                                text = "½",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.outline
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Timelapse,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         },
                                         onClick = {
@@ -259,11 +264,11 @@ fun AbsenScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Liburkan semua sesi") },
-                                        trailingIcon = {
-                                            Text(
-                                                text = "–",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.outline
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.EventBusy,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         },
                                         onClick = {
@@ -271,13 +276,23 @@ fun AbsenScreen(
                                             onSetFullDayHoliday(true)
                                         }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                    )
                                     DropdownMenuItem(
-                                        text = { Text("Kosongkan absen") },
-                                        trailingIcon = {
+                                        text = {
                                             Text(
-                                                text = "○",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.outline
+                                                text = "Kosongkan absen",
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteSweep,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         },
                                         onClick = {

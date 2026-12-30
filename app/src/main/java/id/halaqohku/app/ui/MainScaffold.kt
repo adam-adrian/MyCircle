@@ -35,13 +35,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,9 +113,9 @@ enum class MainDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    HARIAN("Harian", Icons.Rounded.CalendarToday, Icons.Outlined.CalendarToday),
-    STATISTIK("Statistik", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
-    SANTRI("Santri", Icons.Rounded.Groups, Icons.Outlined.Groups)
+    HARIAN("Harian", Icons.AutoMirrored.Rounded.FactCheck, Icons.AutoMirrored.Outlined.FactCheck),
+    STATISTIK("Statistik", Icons.Rounded.Assessment, Icons.Outlined.Assessment),
+    SANTRI("Santri", Icons.Rounded.Group, Icons.Outlined.Group)
 }
 
 enum class InputTab(val label: String) {
@@ -278,7 +278,6 @@ fun MainScaffold(
                                 visibleMonth = halaqohState.calendarWindow.month,
                                 visibleWeekStartIso = halaqohState.visibleWeekStartIso,
                                 onOpenDatePicker = {
-                                    halaqohVm.syncCalendarMonthToSelectedDate()
                                     showDatePicker = true
                                 },
                                 onJumpCurrentWeek = halaqohVm::jumpToCurrentWeek,
@@ -365,7 +364,7 @@ fun MainScaffold(
                                 Icon(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                     contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             },
                             label = {
@@ -436,7 +435,7 @@ fun MainScaffold(
 
                         MainDestination.STATISTIK -> {
                             TemplatePlaceholderPage(
-                                icon = Icons.Outlined.BarChart,
+                                icon = Icons.Outlined.Assessment,
                                 title = "Statistik Halaqoh",
                                 description = "Template sementara. Ringkasan progres ziyadah, murojaah, dan kehadiran akan hadir di sini."
                             )
@@ -444,7 +443,7 @@ fun MainScaffold(
 
                         MainDestination.SANTRI -> {
                             TemplatePlaceholderPage(
-                                icon = Icons.Outlined.Groups,
+                                icon = Icons.Outlined.Group,
                                 title = "Daftar Santri",
                                 description = "Template sementara. Daftar santri, filter perhatian, dan profil detail akan hadir di sini.",
                                 actionLabel = "Kelola Anggota",
@@ -584,6 +583,7 @@ fun MainScaffold(
     if (showDatePicker) {
         HalaqohDatePickerDialog(
             selectedDateIso = halaqohState.selectedDateIso,
+            initialDisplayedMonth = halaqohState.calendarWindow.month,
             onSelectDate = halaqohVm::selectDateIso,
             onJumpToday = halaqohVm::selectToday,
             onDismiss = { showDatePicker = false }

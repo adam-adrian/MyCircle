@@ -383,10 +383,6 @@ class HalaqohViewModel(
         calendarMonth.value = calendarMonth.value.plusMonths(deltaMonths)
     }
 
-    fun syncCalendarMonthToSelectedDate() {
-        calendarMonth.value = DateUtils.yearMonthOf(selectedDate.value)
-    }
-
     fun onVisibleWeekChanged(weekMondayIso: String) {
         if (visibleWeekStart.value != weekMondayIso) {
             visibleWeekStart.value = weekMondayIso

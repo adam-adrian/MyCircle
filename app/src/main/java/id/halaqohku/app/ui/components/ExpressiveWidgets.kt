@@ -477,12 +477,14 @@ fun WeekStrip(
 @Composable
 fun HalaqohDatePickerDialog(
     selectedDateIso: String,
+    initialDisplayedMonth: YearMonth,
     onSelectDate: (String) -> Unit,
     onJumpToday: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = DateUtils.isoToUtcMillis(selectedDateIso)
+        initialSelectedDateMillis = DateUtils.isoToUtcMillis(selectedDateIso),
+        initialDisplayedMonthMillis = DateUtils.isoToUtcMillis(initialDisplayedMonth.atDay(1).toString())
     )
     val pickedIso = datePickerState.selectedDateMillis
         ?.let { DateUtils.utcMillisToIso(it) }
