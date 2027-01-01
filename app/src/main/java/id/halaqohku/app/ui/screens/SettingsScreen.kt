@@ -3,6 +3,8 @@ package id.halaqohku.app.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,7 +87,11 @@ private data class SettingsItemSpec(
     val onClick: (() -> Unit)? = null
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class
+)
 @Composable
 fun SettingsScreen(
     santriCount: Int,
@@ -116,7 +122,7 @@ fun SettingsScreen(
     var renamingSession by rememberSaveable { mutableStateOf<Int?>(null) }
 
     val activePeriodDesc = when (exportState.range) {
-        ExportRange.HARI -> "Tanggal: ${DateUtils.formatShortDate(activeDateIso)}"
+        ExportRange.HARI -> "Tanggal: ${DateUtils.formatShortDateWithYearIfNeeded(activeDateIso)}"
         ExportRange.BULAN -> "Bulan: ${DateUtils.formatMonthLabel(activeDateIso)}"
         ExportRange.SEMUA -> "Seluruh riwayat"
     }
@@ -225,28 +231,51 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "$activePeriodDesc · ${exportState.absensiCount} absensi · ${exportState.setoranCount} setoran",
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = activePeriodDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (exportState.isLoading) {
+                                    Text(
+                                        text = "· Memuat data...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Text(
+                                        text = "· ${exportState.absensiCount} absensi",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "· ${exportState.setoranCount} setoran",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        val absensiEnabled = !exportState.isLoading && exportState.absensiCount > 0
+                        val setoranEnabled = !exportState.isLoading && exportState.setoranCount > 0
                         CsvSegmentedRow(
                             index = 0,
                             count = 2,
                             icon = Icons.Rounded.TableChart,
                             title = "CSV Absensi",
-                            subtitle = if (exportState.absensiCount > 0) {
-                                exportState.fileName(ExportKind.ABSENSI, activeDateIso)
-                            } else {
-                                "Tidak ada data pada periode ini"
+                            subtitle = when {
+                                exportState.isLoading -> "Memuat data..."
+                                exportState.absensiCount > 0 -> exportState.fileName(ExportKind.ABSENSI, activeDateIso)
+                                else -> "Tidak ada data pada periode ini"
                             },
-                            enabled = exportState.absensiCount > 0,
+                            enabled = absensiEnabled,
                             onSave = { onSaveCsv(ExportKind.ABSENSI) },
                             onShare = { onShareCsv(ExportKind.ABSENSI) }
                         )
@@ -255,12 +284,12 @@ fun SettingsScreen(
                             count = 2,
                             icon = Icons.Rounded.Description,
                             title = "CSV Setoran",
-                            subtitle = if (exportState.setoranCount > 0) {
-                                exportState.fileName(ExportKind.SETORAN, activeDateIso)
-                            } else {
-                                "Tidak ada data pada periode ini"
+                            subtitle = when {
+                                exportState.isLoading -> "Memuat data..."
+                                exportState.setoranCount > 0 -> exportState.fileName(ExportKind.SETORAN, activeDateIso)
+                                else -> "Tidak ada data pada periode ini"
                             },
-                            enabled = exportState.setoranCount > 0,
+                            enabled = setoranEnabled,
                             onSave = { onSaveCsv(ExportKind.SETORAN) },
                             onShare = { onShareCsv(ExportKind.SETORAN) }
                         )
@@ -276,7 +305,7 @@ fun SettingsScreen(
                         SettingsItemSpec(
                             icon = Icons.Rounded.ContentCopy,
                             title = "Salin Rekap WA Ziyadah",
-                            subtitle = "Contoh: 12+1 Ahmad · ${DateUtils.formatShortDate(activeDateIso)}",
+                            subtitle = "Contoh: 12+1 Ahmad · ${DateUtils.formatShortDateWithYearIfNeeded(activeDateIso)}",
                             onClick = onCopyWaLog
                         )
                     )
@@ -322,7 +351,7 @@ fun SettingsScreen(
                         SettingsItemSpec(
                             icon = Icons.Rounded.DeleteSweep,
                             title = "Bersihkan Riwayat Catatan",
-                            subtitle = "Hapus semua absensi & setoran (nama santri tetap aman)",
+                            subtitle = "Hapus absensi, setoran & penanda libur kustom (nama santri aman)",
                             isDestructive = true,
                             onClick = { showClearDialog = true }
                         )
@@ -364,7 +393,7 @@ fun SettingsScreen(
             shape = MaterialTheme.shapes.extraLarge,
             title = { Text("Bersihkan semua riwayat?") },
             text = {
-                Text("Daftar nama santri akan tetap disimpan, tetapi semua catatan kehadiran dan setoran akan dihapus. Pastikan sudah ekspor CSV terlebih dahulu bila perlu.")
+                Text("Daftar nama santri akan tetap disimpan, tetapi semua catatan kehadiran, setoran, dan penanda libur kustom akan dihapus. Pastikan sudah ekspor CSV terlebih dahulu bila perlu.")
             },
             confirmButton = {
                 Button(

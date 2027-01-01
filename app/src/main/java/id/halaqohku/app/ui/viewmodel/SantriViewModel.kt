@@ -34,6 +34,8 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
+    private var activeSantriCache: List<SantriEntity> = emptyList()
+
     val uiState: StateFlow<SantriUiState> = combine(
         searchQuery,
         showArchived,
@@ -41,6 +43,7 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
         repository.observeArchivedSantri(),
         repository.observeLatestZiyadah()
     ) { query, archivedOnly, activeList, archivedList, latestList ->
+        activeSantriCache = activeList
         val latestMap = latestList.associate { it.santriId to it.zEnd }
         val sourceList = if (archivedOnly) archivedList else activeList
         val filtered = sourceList
@@ -76,8 +79,8 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
     fun addSantri(name: String, groupNote: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        val duplicate = uiState.value.items.any {
-            it.santri.name.equals(trimmed, ignoreCase = true)
+        val duplicate = activeSantriCache.any {
+            it.name.equals(trimmed, ignoreCase = true)
         }
         viewModelScope.launch {
             repository.addSantri(trimmed, groupNote)

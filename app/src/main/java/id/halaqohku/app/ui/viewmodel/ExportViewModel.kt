@@ -36,7 +36,8 @@ enum class ExportKind(val prefix: String, val label: String) {
 data class ExportUiState(
     val range: ExportRange = ExportRange.BULAN,
     val absensiCount: Int = 0,
-    val setoranCount: Int = 0
+    val setoranCount: Int = 0,
+    val isLoading: Boolean = true
 ) {
     fun fileName(kind: ExportKind, activeDateIso: String): String =
         buildExportFileName(kind, range, activeDateIso)
@@ -87,13 +88,14 @@ class ExportViewModel(
             ExportUiState(
                 range = range,
                 absensiCount = attCount,
-                setoranCount = setCount
+                setoranCount = setCount,
+                isLoading = false
             )
         }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = ExportUiState(range = rangeFlow.value)
+        initialValue = ExportUiState(range = rangeFlow.value, isLoading = true)
     )
 
     fun syncActiveDate(dateIso: String) {

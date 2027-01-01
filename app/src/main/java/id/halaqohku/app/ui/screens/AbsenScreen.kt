@@ -58,6 +58,7 @@ import id.halaqohku.app.ui.components.SessionConnectedButtonGroup
 import id.halaqohku.app.ui.components.halaqohSegmentedShapes
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.HalaqohUiState
+import id.halaqohku.app.util.DateUtils
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -79,6 +80,10 @@ fun AbsenScreen(
     val session2Holiday = uiState.isSessionHoliday(2)
     val currentSessionHoliday = uiState.isSessionHoliday(uiState.selectedSession)
     val activeSessionName = uiState.settings.nameForSession(uiState.selectedSession)
+    val isToday = uiState.selectedDateIso == DateUtils.todayIso()
+    val hasSessionAttendance = uiState.attendanceForSession.any { (id, _) ->
+        uiState.santriList.any { it.id == id }
+    }
 
     var sessionMenuExpanded by remember { mutableStateOf(false) }
     val itemFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -112,7 +117,53 @@ fun AbsenScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
         ) {
-            if (currentSessionHoliday) {
+            if (uiState.santriList.isEmpty() && !uiState.isLoading) {
+                item(key = "empty") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Groups,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Belum ada santri",
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tambahkan anggota halaqoh untuk mulai mencatat absensi.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            FilledTonalButton(
+                                onClick = onAddSantri,
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Tambah Santri")
+                            }
+                        }
+                    }
+                }
+            } else if (currentSessionHoliday) {
                 item(key = "holiday_empty_card") {
                     Surface(
                         shape = MaterialTheme.shapes.large,
@@ -128,7 +179,7 @@ fun AbsenScreen(
                         ) {
                             Text(
                                 text = if (uiState.isFullHoliday) {
-                                    "Hari ini libur"
+                                    if (isToday) "Hari ini libur" else "Tanggal ini libur"
                                 } else {
                                     "$activeSessionName diliburkan"
                                 },
@@ -163,7 +214,7 @@ fun AbsenScreen(
                             ) {
                                 Text(
                                     text = if (uiState.isFullHoliday) {
-                                        "Aktifkan kembali hari ini"
+                                        if (isToday) "Aktifkan kembali hari ini" else "Aktifkan kembali tanggal ini"
                                     } else {
                                         "Aktifkan kembali $activeSessionName"
                                     },
@@ -285,17 +336,26 @@ fun AbsenScreen(
                                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                                             )
                                             DropdownMenuItem(
+                                                enabled = hasSessionAttendance,
                                                 text = {
                                                     Text(
                                                         text = "Kosongkan absen",
-                                                        color = MaterialTheme.colorScheme.error
+                                                        color = if (hasSessionAttendance) {
+                                                            MaterialTheme.colorScheme.error
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                                        }
                                                     )
                                                 },
                                                 leadingIcon = {
                                                     Icon(
                                                         imageVector = Icons.Rounded.DeleteSweep,
                                                         contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error,
+                                                        tint = if (hasSessionAttendance) {
+                                                            MaterialTheme.colorScheme.error
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                                        },
                                                         modifier = Modifier.size(20.dp)
                                                     )
                                                 },
@@ -326,55 +386,7 @@ fun AbsenScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                         }
                     }
-                }
 
-                if (uiState.santriList.isEmpty() && !uiState.isLoading) {
-                    item(key = "empty") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Groups,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = "Belum ada santri",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Tambahkan anggota halaqoh untuk mulai mencatat absensi.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                FilledTonalButton(
-                                    onClick = onAddSantri,
-                                    shapes = ButtonDefaults.shapes()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Tambah Santri")
-                                }
-                            }
-                        }
-                    }
-                } else {
                     itemsIndexed(
                         items = uiState.santriList,
                         key = { _, santri -> santri.id }

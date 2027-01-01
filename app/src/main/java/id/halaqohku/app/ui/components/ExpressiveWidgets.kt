@@ -200,12 +200,12 @@ fun HalaqohMonthTopBar(
     visibleMonth: YearMonth,
     visibleWeekStartIso: String,
     selectedDateIso: String,
+    todayIso: String = DateUtils.todayIso(),
     onOpenDatePicker: () -> Unit,
     onJumpToday: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val todayIso = DateUtils.todayIso()
     val todayWeekStart = DateUtils.weekStartIso(todayIso)
     val isTodayVisible = selectedDateIso == todayIso && visibleWeekStartIso == todayWeekStart
     val monthLabel = DateUtils.formatMonthLabel(visibleMonth)
@@ -306,15 +306,17 @@ fun WeekStrip(
     forAbsen: Boolean,
     onSelectDate: (String) -> Unit,
     onVisibleWeekChanged: (weekMondayIso: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    todayIso: String = DateUtils.todayIso()
 ) {
-    val todayIso = remember { DateUtils.todayIso() }
     val baseMondayIso = remember(todayIso) { DateUtils.weekStartIso(todayIso) }
 
     fun pageForDate(iso: String): Int {
         val delta = DateUtils.weeksBetween(baseMondayIso, iso).toInt()
         return (WEEK_PAGER_CENTER + delta).coerceIn(0, WEEK_PAGER_COUNT - 1)
     }
+
+    val isSelectedOutOfRange = kotlin.math.abs(DateUtils.weeksBetween(baseMondayIso, selectedDateIso)) > WEEK_PAGER_CENTER
 
     val pagerState = rememberPagerState(
         initialPage = pageForDate(selectedDateIso),
@@ -331,6 +333,9 @@ fun WeekStrip(
 
     // Update visible week, month label & status query window once week swipe settles
     LaunchedEffect(pagerState.settledPage) {
+        if (isSelectedOutOfRange && (pagerState.settledPage == 0 || pagerState.settledPage == WEEK_PAGER_COUNT - 1)) {
+            return@LaunchedEffect
+        }
         val weekOffset = (pagerState.settledPage - WEEK_PAGER_CENTER).toLong()
         val weekMonday = DateUtils.shiftWeeks(baseMondayIso, weekOffset)
         onVisibleWeekChanged(weekMonday)
@@ -499,7 +504,8 @@ fun HalaqohDatePickerDialog(
     initialDisplayedMonth: YearMonth,
     onSelectDate: (String) -> Unit,
     onJumpToday: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    todayIso: String = DateUtils.todayIso()
 ) {
     val datePickerState = rememberDatePickerState(
         initialSelectedDateMillis = DateUtils.isoToUtcMillis(selectedDateIso),
@@ -508,6 +514,9 @@ fun HalaqohDatePickerDialog(
     val pickedIso = datePickerState.selectedDateMillis
         ?.let { DateUtils.utcMillisToIso(it) }
         ?: selectedDateIso
+    val displayedMonth = DateUtils.yearMonthOf(DateUtils.utcMillisToIso(datePickerState.displayedMonthMillis))
+    val todayMonth = DateUtils.yearMonthOf(todayIso)
+    val showTodayButton = selectedDateIso != todayIso || displayedMonth != todayMonth
 
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -524,7 +533,7 @@ fun HalaqohDatePickerDialog(
         },
         dismissButton = {
             Row {
-                if (selectedDateIso != DateUtils.todayIso()) {
+                if (showTodayButton) {
                     TextButton(
                         onClick = {
                             onJumpToday()
@@ -556,14 +565,14 @@ fun SessionConnectedButtonGroup(
     modifier: Modifier = Modifier
 ) {
     val options = listOf(
-        Triple(1, if (session1Holiday) "$session1Name · libur" else session1Name, session1Holiday),
-        Triple(2, if (session2Holiday) "$session2Name · libur" else session2Name, session2Holiday)
+        Triple(1, session1Name, session1Holiday),
+        Triple(2, session2Name, session2Holiday)
     )
     Row(
         modifier = modifier.selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
     ) {
-        options.forEachIndexed { index, (session, label, isHoliday) ->
+        options.forEachIndexed { index, (session, name, isHoliday) ->
             val checked = selectedSession == session
             ToggleButton(
                 checked = checked,
@@ -585,14 +594,30 @@ fun SessionConnectedButtonGroup(
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isHoliday) {
+                        Text(
+                            text = " · libur",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }

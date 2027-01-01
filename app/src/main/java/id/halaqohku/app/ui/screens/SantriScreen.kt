@@ -3,13 +3,16 @@ package id.halaqohku.app.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -75,7 +78,11 @@ import id.halaqohku.app.ui.viewmodel.SantriUiState
 import id.halaqohku.app.util.QuranPages
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class
+)
 @Composable
 fun SantriScreen(
     uiState: SantriUiState,
@@ -94,6 +101,7 @@ fun SantriScreen(
 ) {
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
+    val isImeVisible = WindowInsets.isImeVisible
     val isScrolled by remember { derivedStateOf { listState.canScrollBackward } }
     val topBarBg by animateColorAsState(
         targetValue = if (isScrolled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background,
@@ -174,7 +182,7 @@ fun SantriScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .navigationBarsPadding(),
+                .then(if (!isImeVisible) Modifier.navigationBarsPadding() else Modifier),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
         ) {
@@ -292,29 +300,46 @@ fun SantriScreen(
                         "Terakhir Hal $page (J.${QuranPages.juzForPage(page)})"
                     } ?: "Belum ada riwayat ziyadah"
 
-                    SegmentedListItem(
-                        onClick = { if (!uiState.showArchived) editingSantriId = item.santri.id },
-                        shapes = halaqohSegmentedShapes(
-                            index = index,
-                            count = uiState.items.size
-                        ),
-                        colors = listItemColors,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = itemFadeIn,
-                            placementSpec = itemPlacement,
-                            fadeOutSpec = itemFadeOut
-                        ),
-                        leadingContent = { InitialsBadge(name = item.santri.name) },
-                        supportingContent = {
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        trailingContent = {
-                            if (uiState.showArchived) {
+                    val itemShapes = halaqohSegmentedShapes(
+                        index = index,
+                        count = uiState.items.size
+                    )
+                    val itemModifier = Modifier.animateItem(
+                        fadeInSpec = itemFadeIn,
+                        placementSpec = itemPlacement,
+                        fadeOutSpec = itemFadeOut
+                    )
+
+                    if (uiState.showArchived) {
+                        Surface(
+                            shape = itemShapes.shape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = itemModifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                InitialsBadge(name = item.santri.name)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.santri.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     IconButton(
                                         onClick = { onUnarchiveSantri(item.santri) },
@@ -339,7 +364,24 @@ fun SantriScreen(
                                         )
                                     }
                                 }
-                            } else {
+                            }
+                        }
+                    } else {
+                        SegmentedListItem(
+                            onClick = { editingSantriId = item.santri.id },
+                            shapes = itemShapes,
+                            colors = listItemColors,
+                            modifier = itemModifier,
+                            leadingContent = { InitialsBadge(name = item.santri.name) },
+                            supportingContent = {
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingContent = {
                                 IconButton(
                                     onClick = { archivingSantriId = item.santri.id },
                                     shapes = IconButtonDefaults.shapes()
@@ -351,17 +393,17 @@ fun SantriScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
+                            },
+                            content = {
+                                Text(
+                                    text = item.santri.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        },
-                        content = {
-                            Text(
-                                text = item.santri.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

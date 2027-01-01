@@ -19,6 +19,7 @@ import java.net.URLEncoder
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,22 +51,27 @@ data class SetoranEditorState(
     val zNoteText: String = "",
     val isZiyadahDraft: Boolean = true,
     val draftHint: String = "",
+    val previousLatestZiyadah: Int? = null,
     val mPages: Int = 0,
     val mReps: Int = 0,
     val wiridJuz: List<Int> = emptyList(),
     val isSaving: Boolean = false,
     val isDirty: Boolean = false,
+    val initialFingerprint: String = "",
     val validationError: String? = null
 ) {
     /**
      * Enables Save / Save & Next only when there is at least one valid piece of data to persist
-     * (never an empty form, untouched draft alone, or invalid Ziyadah range).
+     * (never an empty form, untouched draft alone, invalid Ziyadah range, or cleared editing chip).
      */
     val canSave: Boolean
         get() {
             if (isSaving) return false
-            val shouldCheckPending = !isZiyadahDraft || editingSessionIndex != null
+            val isEditingExisting = editingSessionIndex != null && editingSessionIndex in ziyadahSessions.indices
             val hasPendingInput = zStartText.isNotBlank() || zEndText.isNotBlank()
+            if (isEditingExisting && !hasPendingInput) return false
+
+            val shouldCheckPending = !isZiyadahDraft || isEditingExisting
             val pendingResult = if (shouldCheckPending && hasPendingInput) {
                 QuranPages.parseZiyadahRange(zStartText, zEndText)
             } else {
@@ -160,11 +166,13 @@ data class HalaqohUiState(
     val attendanceForSession: Map<Long, AttendanceStatus> = emptyMap(),
     val sessionCounts: SessionCounts = SessionCounts(),
     val latestZiyadahMap: Map<Long, Int> = emptyMap(),
+    val selectedDateHolidayOverrides: Map<Int, Boolean> = emptyMap(),
     val calendarWindow: CalendarWindowData = CalendarWindowData(),
     val isLoading: Boolean = true
 ) {
-    val isFullHoliday: Boolean get() = calendarWindow.isFullHoliday(selectedDateIso)
-    fun isSessionHoliday(session: Int): Boolean = calendarWindow.isSessionHoliday(selectedDateIso, session)
+    val isFullHoliday: Boolean get() = isSessionHoliday(1) && isSessionHoliday(2)
+    fun isSessionHoliday(session: Int): Boolean =
+        selectedDateHolidayOverrides[session] ?: DateUtils.isWeekend(selectedDateIso)
 }
 
 sealed interface HalaqohUiEvent {
@@ -193,6 +201,8 @@ class HalaqohViewModel(
     )
     private val calendarMonth = MutableStateFlow(DateUtils.yearMonthOf(selectedDate.value))
 
+    private var openEditorJob: Job? = null
+
     private val _editorState = MutableStateFlow(restoreEditorState())
     val editorState: StateFlow<SetoranEditorState?> = _editorState.asStateFlow()
 
@@ -203,6 +213,7 @@ class HalaqohViewModel(
     private val setoranForDate = selectedDate.flatMapLatest { repository.observeSetoranForDate(it) }
     private val lastSetoranDateMap = selectedDate.flatMapLatest { repository.observeLastSetoranDatePerSantri(it) }
     private val latestZiyadahUpTo = selectedDate.flatMapLatest { repository.observeLatestZiyadahUpTo(it) }
+    private val holidaysForSelectedDate = selectedDate.flatMapLatest { repository.observeHolidaysForDate(it) }
 
     private val calendarWindowFlow = calendarMonth.flatMapLatest { ym ->
         val (startIso, endIso) = DateUtils.monthWindowRange(ym)
@@ -228,11 +239,17 @@ class HalaqohViewModel(
         setoranForDate,
         lastSetoranDateMap,
         latestZiyadahUpTo,
-        combine(calendarWindowFlow, visibleWeekStart, jumpCurrentWeekTick) { cw, ws, tick ->
-            Triple(cw, ws, tick)
+        combine(
+            holidaysForSelectedDate,
+            calendarWindowFlow,
+            visibleWeekStart,
+            jumpCurrentWeekTick
+        ) { selectedHolidays, cw, ws, tick ->
+            val selectedHolidayMap = selectedHolidays.associate { it.session to it.isHoliday }
+            CalendarMeta(selectedHolidayMap, cw, ws, tick)
         }
-    ) { att, set, lastDates, latestZ, (calWindow, weekStart, tick) ->
-        DateCombinedData(att, set, lastDates, latestZ, calWindow, weekStart, tick)
+    ) { att, set, lastDates, latestZ, meta ->
+        DateCombinedData(att, set, lastDates, latestZ, meta.selectedDateHolidayOverrides, meta.calendarWindow, meta.visibleWeekStartIso, meta.jumpCurrentWeekTick)
     }
 
     val uiState: StateFlow<HalaqohUiState> = combine(
@@ -313,6 +330,7 @@ class HalaqohViewModel(
             }
         }
 
+        val activeDoneRows = doneRows.filter { !it.isArchived }
         HalaqohUiState(
             selectedDateIso = dateIso,
             visibleWeekStartIso = dateData.visibleWeekStartIso,
@@ -324,13 +342,14 @@ class HalaqohViewModel(
             todoSantri = todoRows,
             doneSantri = doneRows,
             santriDailyBadges = dailyBadges,
-            recordedActiveSantriCount = doneRows.count { !it.isArchived },
-            totalZiyadahSessions = doneRows.sumOf { it.ziyadahSessions.size },
-            totalZiyadahPages = doneRows.sumOf { it.totalZiyadahPages },
-            totalMurojaahPages = doneRows.sumOf { it.totalMurojaahPages },
+            recordedActiveSantriCount = activeDoneRows.size,
+            totalZiyadahSessions = activeDoneRows.sumOf { it.ziyadahSessions.size },
+            totalZiyadahPages = activeDoneRows.sumOf { it.totalZiyadahPages },
+            totalMurojaahPages = activeDoneRows.sumOf { it.totalMurojaahPages },
             attendanceForSession = attMap,
             sessionCounts = SessionCounts(h, s, i, a, u),
             latestZiyadahMap = latestMap,
+            selectedDateHolidayOverrides = dateData.selectedDateHolidayOverrides,
             calendarWindow = dateData.calendarWindow,
             isLoading = false
         )
@@ -339,8 +358,17 @@ class HalaqohViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = HalaqohUiState(
             selectedDateIso = selectedDate.value,
-            selectedSession = selectedSession.value
+            visibleWeekStartIso = visibleWeekStart.value,
+            selectedSession = selectedSession.value,
+            calendarWindow = CalendarWindowData(month = calendarMonth.value)
         )
+    )
+
+    private data class CalendarMeta(
+        val selectedDateHolidayOverrides: Map<Int, Boolean>,
+        val calendarWindow: CalendarWindowData,
+        val visibleWeekStartIso: String,
+        val jumpCurrentWeekTick: Int
     )
 
     private data class DateCombinedData(
@@ -348,6 +376,7 @@ class HalaqohViewModel(
         val setoranList: List<SetoranEntryEntity>,
         val lastSetoranDates: List<id.halaqohku.app.data.db.LastSetoranDateInfo>,
         val latestZiyadah: List<id.halaqohku.app.data.db.LastZiyadahInfo>,
+        val selectedDateHolidayOverrides: Map<Int, Boolean>,
         val calendarWindow: CalendarWindowData,
         val visibleWeekStartIso: String,
         val jumpCurrentWeekTick: Int
@@ -387,8 +416,11 @@ class HalaqohViewModel(
         if (visibleWeekStart.value != weekMondayIso) {
             visibleWeekStart.value = weekMondayIso
         }
-        val anchorMidWeek = DateUtils.shiftDays(weekMondayIso, 3)
-        val ym = DateUtils.yearMonthOf(anchorMidWeek)
+        val ym = if (selectedDate.value in DateUtils.weekDaysIso(weekMondayIso)) {
+            DateUtils.yearMonthOf(selectedDate.value)
+        } else {
+            DateUtils.yearMonthOf(DateUtils.shiftDays(weekMondayIso, 3))
+        }
         if (calendarMonth.value != ym) {
             calendarMonth.value = ym
         }
@@ -530,19 +562,22 @@ class HalaqohViewModel(
 
         if (targetId == null) {
             viewModelScope.launch {
-                _events.send(HalaqohUiEvent.ShowMessage("Tambahkan santri di Pengaturan terlebih dahulu"))
+                _events.send(HalaqohUiEvent.ShowMessage("Tambahkan santri terlebih dahulu"))
             }
             return
         }
 
         val dateIso = selectedDate.value
         val fallbackName = state.allSantriNames[targetId] ?: "Santri"
-        val latestEndFromState = state.latestZiyadahMap[targetId]
 
-        viewModelScope.launch {
+        openEditorJob?.cancel()
+        openEditorJob = viewModelScope.launch {
             val entries = runCatching {
                 repository.getSetoranForSantriOnDate(targetId, dateIso)
             }.getOrDefault(emptyList())
+            val previousLatest = runCatching {
+                repository.getLatestZiyadahEndBeforeDate(targetId, dateIso)
+            }.getOrNull()
 
             val existing = if (entries.isNotEmpty()) {
                 aggregateDailyRow(
@@ -554,33 +589,35 @@ class HalaqohViewModel(
             } else null
 
             val sessions = existing?.ziyadahSessions.orEmpty()
-            val (nextPage, hint) = computeNextZiyadahDraft(sessions, latestEndFromState)
-
-            setEditor(
-                SetoranEditorState(
-                    santriId = targetId,
-                    santriNameFallback = fallbackName,
-                    dateIso = dateIso,
-                    hadExisting = entries.isNotEmpty(),
-                    ziyadahSessions = sessions,
-                    editingSessionIndex = null,
-                    zStartText = nextPage.toString(),
-                    zEndText = nextPage.toString(),
-                    zNoteText = if (sessions.isEmpty()) existing?.note.orEmpty() else "",
-                    isZiyadahDraft = true,
-                    draftHint = hint,
-                    mPages = existing?.mPages ?: 0,
-                    mReps = existing?.mReps ?: 0,
-                    wiridJuz = existing?.wiridJuz.orEmpty(),
-                    isSaving = false,
-                    isDirty = false,
-                    validationError = null
-                )
+            val (nextPage, hint) = computeNextZiyadahDraft(sessions, previousLatest)
+            val initialNote = if (sessions.isEmpty()) existing?.note.orEmpty() else ""
+            val initialState = SetoranEditorState(
+                santriId = targetId,
+                santriNameFallback = fallbackName,
+                dateIso = dateIso,
+                hadExisting = entries.isNotEmpty(),
+                ziyadahSessions = sessions,
+                editingSessionIndex = null,
+                zStartText = nextPage.toString(),
+                zEndText = nextPage.toString(),
+                zNoteText = initialNote,
+                isZiyadahDraft = true,
+                draftHint = hint,
+                previousLatestZiyadah = previousLatest,
+                mPages = existing?.mPages ?: 0,
+                mReps = existing?.mReps ?: 0,
+                wiridJuz = existing?.wiridJuz.orEmpty(),
+                isSaving = false,
+                isDirty = false,
+                validationError = null
             )
+            setEditor(initialState.copy(initialFingerprint = editorFingerprint(initialState)))
         }
     }
 
     fun closeEditor() {
+        openEditorJob?.cancel()
+        openEditorJob = null
         setEditor(null)
     }
 
@@ -589,12 +626,23 @@ class HalaqohViewModel(
         openDailyEditor(santriId)
     }
 
-    fun onZiyadahStartInput(raw: String) {
+    private fun normalizePageInput(raw: String): String {
         val digits = raw.filter { it.isDigit() }.take(3)
+        if (digits.isEmpty()) return ""
+        return digits.trimStart('0').ifEmpty { "0" }
+    }
+
+    fun onZiyadahStartInput(raw: String) {
+        val digits = normalizePageInput(raw)
         updateEditor { current ->
+            if (digits == current.zStartText) return@updateEditor current
             val startNum = digits.toIntOrNull()
             val endNum = current.zEndText.toIntOrNull()
-            val nextEnd = if (startNum != null && (endNum == null || endNum < startNum)) {
+            val nextEnd = if (
+                startNum != null &&
+                startNum in QuranPages.MIN_PAGE..QuranPages.MAX_PAGE &&
+                (endNum == null || endNum < startNum)
+            ) {
                 digits
             } else {
                 current.zEndText
@@ -603,19 +651,18 @@ class HalaqohViewModel(
                 zStartText = digits,
                 zEndText = nextEnd,
                 isZiyadahDraft = false,
-                isDirty = true,
                 validationError = null
             )
         }
     }
 
     fun onZiyadahEndInput(raw: String) {
-        val digits = raw.filter { it.isDigit() }.take(3)
+        val digits = normalizePageInput(raw)
         updateEditor { current ->
+            if (digits == current.zEndText) return@updateEditor current
             current.copy(
                 zEndText = digits,
                 isZiyadahDraft = false,
-                isDirty = true,
                 validationError = null
             )
         }
@@ -625,11 +672,14 @@ class HalaqohViewModel(
         updateEditor { current ->
             val fallback = computeNextZiyadahDraft(
                 current.ziyadahSessions,
-                uiState.value.latestZiyadahMap[current.santriId]
+                current.previousLatestZiyadah
             ).first
-            val base = (current.zStartText.toIntOrNull() ?: fallback)
-                .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
-            val nextStart = (base + delta).coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
+            val rawStart = current.zStartText.toIntOrNull() ?: fallback
+            val nextStart = when {
+                rawStart < QuranPages.MIN_PAGE && delta > 0 -> QuranPages.MIN_PAGE
+                rawStart > QuranPages.MAX_PAGE && delta < 0 -> QuranPages.MAX_PAGE
+                else -> (rawStart + delta).coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
+            }
             val currentEnd = current.zEndText.toIntOrNull()
             val nextEnd = if (currentEnd == null || currentEnd < nextStart || currentEnd > QuranPages.MAX_PAGE) {
                 nextStart
@@ -640,7 +690,6 @@ class HalaqohViewModel(
                 zStartText = nextStart.toString(),
                 zEndText = nextEnd.toString(),
                 isZiyadahDraft = false,
-                isDirty = true,
                 validationError = null
             )
         }
@@ -650,18 +699,20 @@ class HalaqohViewModel(
         updateEditor { current ->
             val fallback = computeNextZiyadahDraft(
                 current.ziyadahSessions,
-                uiState.value.latestZiyadahMap[current.santriId]
+                current.previousLatestZiyadah
             ).first
             val startVal = (current.zStartText.toIntOrNull() ?: fallback)
                 .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
-            val baseEnd = (current.zEndText.toIntOrNull() ?: startVal)
-                .coerceIn(startVal, QuranPages.MAX_PAGE)
-            val nextEnd = (baseEnd + delta).coerceIn(startVal, QuranPages.MAX_PAGE)
+            val rawEnd = current.zEndText.toIntOrNull() ?: startVal
+            val nextEnd = when {
+                rawEnd < startVal && delta > 0 -> startVal
+                rawEnd > QuranPages.MAX_PAGE && delta < 0 -> QuranPages.MAX_PAGE
+                else -> (rawEnd + delta).coerceIn(startVal, QuranPages.MAX_PAGE)
+            }
             current.copy(
                 zStartText = startVal.toString(),
                 zEndText = nextEnd.toString(),
                 isZiyadahDraft = false,
-                isDirty = true,
                 validationError = null
             )
         }
@@ -671,26 +722,27 @@ class HalaqohViewModel(
         updateEditor { current ->
             val fallback = computeNextZiyadahDraft(
                 current.ziyadahSessions,
-                uiState.value.latestZiyadahMap[current.santriId]
+                current.previousLatestZiyadah
             ).first
             val startVal = (current.zStartText.toIntOrNull() ?: fallback)
                 .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
-            val endVal = (startVal + delta).coerceIn(startVal, QuranPages.MAX_PAGE)
+            val targetEnd = startVal + delta
+            if (targetEnd > QuranPages.MAX_PAGE) return@updateEditor current
             current.copy(
                 zStartText = startVal.toString(),
-                zEndText = endVal.toString(),
+                zEndText = targetEnd.coerceAtLeast(startVal).toString(),
                 isZiyadahDraft = false,
-                isDirty = true,
                 validationError = null
             )
         }
     }
 
     fun onZiyadahNoteInput(text: String) {
+        val clipped = text.take(240)
         updateEditor { current ->
+            if (clipped == current.zNoteText) return@updateEditor current
             current.copy(
-                zNoteText = text.take(240),
-                isDirty = true,
+                zNoteText = clipped,
                 validationError = null
             )
         }
@@ -698,6 +750,15 @@ class HalaqohViewModel(
 
     fun clearZiyadahInput() {
         updateEditor { current ->
+            if (
+                current.zStartText.isEmpty() &&
+                current.zEndText.isEmpty() &&
+                current.zNoteText.isEmpty() &&
+                current.editingSessionIndex == null &&
+                !current.isZiyadahDraft
+            ) {
+                return@updateEditor current
+            }
             current.copy(
                 zStartText = "",
                 zEndText = "",
@@ -749,10 +810,10 @@ class HalaqohViewModel(
                 }
                 val (nextPage, hint) = computeNextZiyadahDraft(
                     updatedSessions,
-                    uiState.value.latestZiyadahMap[current.santriId]
+                    current.previousLatestZiyadah
                 )
-                setEditor(
-                    current.copy(
+                updateEditor {
+                    it.copy(
                         ziyadahSessions = updatedSessions,
                         editingSessionIndex = null,
                         zStartText = nextPage.toString(),
@@ -760,10 +821,9 @@ class HalaqohViewModel(
                         zNoteText = "",
                         isZiyadahDraft = true,
                         draftHint = hint,
-                        isDirty = true,
                         validationError = null
                     )
-                )
+                }
                 viewModelScope.launch {
                     _events.send(HalaqohUiEvent.ShowMessage(feedback))
                 }
@@ -777,7 +837,7 @@ class HalaqohViewModel(
             if (current.editingSessionIndex == index) {
                 val (nextPage, hint) = computeNextZiyadahDraft(
                     current.ziyadahSessions,
-                    uiState.value.latestZiyadahMap[current.santriId]
+                    current.previousLatestZiyadah
                 )
                 current.copy(
                     editingSessionIndex = null,
@@ -809,7 +869,7 @@ class HalaqohViewModel(
             val updated = current.ziyadahSessions.toMutableList().apply { removeAt(idx) }
             val (nextPage, hint) = computeNextZiyadahDraft(
                 updated,
-                uiState.value.latestZiyadahMap[current.santriId]
+                current.previousLatestZiyadah
             )
             current.copy(
                 ziyadahSessions = updated,
@@ -819,7 +879,6 @@ class HalaqohViewModel(
                 zNoteText = "",
                 isZiyadahDraft = true,
                 draftHint = hint,
-                isDirty = true,
                 validationError = null
             )
         }
@@ -833,7 +892,7 @@ class HalaqohViewModel(
                 current.mReps == 0 -> 1
                 else -> current.mReps
             }
-            current.copy(mPages = nextPages, mReps = nextReps, isDirty = true, validationError = null)
+            current.copy(mPages = nextPages, mReps = nextReps, validationError = null)
         }
     }
 
@@ -845,23 +904,23 @@ class HalaqohViewModel(
                 current.mPages == 0 -> 1
                 else -> current.mPages
             }
-            current.copy(mPages = nextPages, mReps = nextReps, isDirty = true, validationError = null)
+            current.copy(mPages = nextPages, mReps = nextReps, validationError = null)
         }
     }
 
     fun toggleMurojaahPreset(reps: Int) {
         updateEditor { current ->
             if (current.mPages > 0 && current.mReps == reps) {
-                current.copy(mReps = 0, isDirty = true, validationError = null)
+                current.copy(mPages = 0, mReps = 0, validationError = null)
             } else {
                 val pages = if (current.mPages == 0) 1 else current.mPages
-                current.copy(mPages = pages, mReps = reps, isDirty = true, validationError = null)
+                current.copy(mPages = pages, mReps = reps, validationError = null)
             }
         }
     }
 
     fun clearEditorMurojaah() {
-        updateEditor { it.copy(mPages = 0, mReps = 0, isDirty = true, validationError = null) }
+        updateEditor { it.copy(mPages = 0, mReps = 0, validationError = null) }
     }
 
     fun toggleEditorWirid(juz: Int) {
@@ -872,12 +931,12 @@ class HalaqohViewModel(
             } else {
                 (current.wiridJuz + juz).sorted()
             }
-            current.copy(wiridJuz = next, isDirty = true, validationError = null)
+            current.copy(wiridJuz = next, validationError = null)
         }
     }
 
     fun clearEditorWirid() {
-        updateEditor { it.copy(wiridJuz = emptyList(), isDirty = true, validationError = null) }
+        updateEditor { it.copy(wiridJuz = emptyList(), validationError = null) }
     }
 
     fun saveEditor(advanceToNext: Boolean = false) {
@@ -887,9 +946,18 @@ class HalaqohViewModel(
         // Only auto-commit the pending Ziyadah input if user touched/edited it (never silently commit an untouched draft!)
         val finalSessions = ed.ziyadahSessions.toMutableList()
         val pendingNote = ed.zNoteText.trim()
-        val shouldCheckPendingZiyadah = !ed.isZiyadahDraft || ed.editingSessionIndex != null
+        val isEditingExisting = ed.editingSessionIndex != null && ed.editingSessionIndex in finalSessions.indices
+        val hasPendingPageInput = ed.zStartText.isNotBlank() || ed.zEndText.isNotBlank()
+        if (isEditingExisting && !hasPendingPageInput) {
+            updateEditor {
+                it.copy(validationError = "Isi halaman sesi atau tekan Hapus pada sesi yang sedang diedit.")
+            }
+            return
+        }
+
+        val shouldCheckPendingZiyadah = !ed.isZiyadahDraft || isEditingExisting
         var standaloneNote = ""
-        if (shouldCheckPendingZiyadah && (ed.zStartText.isNotBlank() || ed.zEndText.isNotBlank())) {
+        if (shouldCheckPendingZiyadah && hasPendingPageInput) {
             when (val parsed = QuranPages.parseZiyadahRange(ed.zStartText, ed.zEndText)) {
                 is QuranPages.ZiyadahParseResult.Error -> {
                     updateEditor { it.copy(validationError = parsed.message) }
@@ -926,11 +994,12 @@ class HalaqohViewModel(
             if (finalSessions.isEmpty()) {
                 standaloneNote = pendingNote
             } else {
-                updateEditor {
-                    it.copy(
-                        validationError = "Ketuk '+ Sesi' untuk menyimpan catatan bersama Hal. ${ed.zStartText}, atau kosongkan catatan."
-                    )
+                val msg = if (ed.zStartText.isNotBlank()) {
+                    "Ketuk '+ Sesi' untuk menyimpan catatan bersama Hal. ${ed.zStartText}, atau kosongkan catatan."
+                } else {
+                    "Isi halaman lalu ketuk '+ Sesi' untuk menyimpan catatan sesi, atau kosongkan catatan."
                 }
+                updateEditor { it.copy(validationError = msg) }
                 return
             }
         }
@@ -1114,8 +1183,29 @@ class HalaqohViewModel(
     }
 
     private fun updateEditor(transform: (SetoranEditorState) -> SetoranEditorState) {
-        val next = _editorState.value?.let(transform) ?: return
-        setEditor(next)
+        val current = _editorState.value ?: return
+        val transformed = transform(current)
+        if (transformed === current) return
+        val nextDirty = if (transformed.initialFingerprint.isNotEmpty()) {
+            editorFingerprint(transformed) != transformed.initialFingerprint
+        } else {
+            transformed.isDirty
+        }
+        setEditor(transformed.copy(isDirty = nextDirty))
+    }
+
+    private fun editorFingerprint(state: SetoranEditorState): String {
+        val hasMurojaah = state.mPages > 0 && state.mReps > 0
+        val mPart = if (hasMurojaah) "${state.mPages}x${state.mReps}" else ""
+        val wPart = state.wiridJuz.sorted().joinToString(",")
+        val sessionsPart = encodeSessions(state.ziyadahSessions)
+        val pendingZ = if (!state.isZiyadahDraft && (state.zStartText.isNotBlank() || state.zEndText.isNotBlank())) {
+            "${state.zStartText}-${state.zEndText}"
+        } else {
+            ""
+        }
+        val notePart = state.zNoteText.trim()
+        return "$sessionsPart||$mPart||$wPart||$pendingZ||$notePart"
     }
 
     private fun persistEditorState(state: SetoranEditorState?) {
@@ -1132,10 +1222,12 @@ class HalaqohViewModel(
         savedStateHandle[KEY_ED_Z_NOTE] = state.zNoteText
         savedStateHandle[KEY_ED_Z_DRAFT] = state.isZiyadahDraft
         savedStateHandle[KEY_ED_DRAFT_HINT] = state.draftHint
+        savedStateHandle[KEY_ED_PREV_LATEST] = state.previousLatestZiyadah ?: -1
         savedStateHandle[KEY_ED_M_PAGES] = state.mPages
         savedStateHandle[KEY_ED_M_REPS] = state.mReps
         savedStateHandle[KEY_ED_WIRID] = state.wiridJuz.joinToString(",")
         savedStateHandle[KEY_ED_DIRTY] = state.isDirty
+        savedStateHandle[KEY_ED_INIT_FP] = state.initialFingerprint
     }
 
     private fun restoreEditorState(): SetoranEditorState? {
@@ -1144,6 +1236,7 @@ class HalaqohViewModel(
         val dateIso = savedStateHandle.get<String>(KEY_ED_DATE) ?: return null
         val sessions = decodeSessions(savedStateHandle.get<String>(KEY_ED_SESSIONS).orEmpty())
         val rawEditIdx = savedStateHandle.get<Int>(KEY_ED_EDIT_IDX) ?: -1
+        val rawPrevLatest = savedStateHandle.get<Int>(KEY_ED_PREV_LATEST) ?: -1
         return SetoranEditorState(
             santriId = santriId,
             santriNameFallback = savedStateHandle.get<String>(KEY_ED_SANTRI_FALLBACK).orEmpty(),
@@ -1156,11 +1249,13 @@ class HalaqohViewModel(
             zNoteText = savedStateHandle.get<String>(KEY_ED_Z_NOTE).orEmpty(),
             isZiyadahDraft = savedStateHandle.get<Boolean>(KEY_ED_Z_DRAFT) ?: true,
             draftHint = savedStateHandle.get<String>(KEY_ED_DRAFT_HINT).orEmpty(),
+            previousLatestZiyadah = rawPrevLatest.takeIf { it > 0 },
             mPages = savedStateHandle.get<Int>(KEY_ED_M_PAGES) ?: 0,
             mReps = savedStateHandle.get<Int>(KEY_ED_M_REPS) ?: 0,
             wiridJuz = QuranPages.parseWiridJuz(savedStateHandle.get<String>(KEY_ED_WIRID)),
             isSaving = false,
-            isDirty = savedStateHandle.get<Boolean>(KEY_ED_DIRTY) ?: false
+            isDirty = savedStateHandle.get<Boolean>(KEY_ED_DIRTY) ?: false,
+            initialFingerprint = savedStateHandle.get<String>(KEY_ED_INIT_FP).orEmpty()
         )
     }
 
@@ -1201,9 +1296,11 @@ class HalaqohViewModel(
         private const val KEY_ED_Z_NOTE = "ed_z_note"
         private const val KEY_ED_Z_DRAFT = "ed_z_draft"
         private const val KEY_ED_DRAFT_HINT = "ed_draft_hint"
+        private const val KEY_ED_PREV_LATEST = "ed_prev_latest"
         private const val KEY_ED_M_PAGES = "ed_m_pages"
         private const val KEY_ED_M_REPS = "ed_m_reps"
         private const val KEY_ED_WIRID = "ed_wirid"
         private const val KEY_ED_DIRTY = "ed_dirty"
+        private const val KEY_ED_INIT_FP = "ed_init_fp"
     }
 }

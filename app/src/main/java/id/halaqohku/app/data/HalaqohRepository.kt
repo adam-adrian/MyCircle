@@ -51,6 +51,9 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
     fun observeSetoranDatesInRange(startIso: String, endIso: String): Flow<List<String>> =
         dao.observeSetoranDatesInRange(startIso, endIso)
 
+    fun observeHolidaysForDate(dateIso: String): Flow<List<SessionHolidayEntity>> =
+        dao.observeHolidaysForDate(dateIso)
+
     fun observeHolidaysInRange(startIso: String, endIso: String): Flow<List<SessionHolidayEntity>> =
         dao.observeHolidaysInRange(startIso, endIso)
 
@@ -261,6 +264,9 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
 
     suspend fun getLatestZiyadahEnd(santriId: Long): Int? =
         dao.getLatestZiyadahEndForSantri(santriId)
+
+    suspend fun getLatestZiyadahEndBeforeDate(santriId: Long, beforeDateIso: String): Int? =
+        dao.getLatestZiyadahEndBeforeDate(santriId, beforeDateIso)
 
     /**
      * Returns true if an existing entry was updated or a new entry was inserted.

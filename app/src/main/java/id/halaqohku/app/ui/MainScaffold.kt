@@ -22,12 +22,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,8 +72,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +90,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -106,6 +112,7 @@ import id.halaqohku.app.ui.viewmodel.HalaqohUiEvent
 import id.halaqohku.app.ui.viewmodel.HalaqohViewModel
 import id.halaqohku.app.ui.viewmodel.SantriViewModel
 import id.halaqohku.app.ui.viewmodel.SetoranEditorState
+import id.halaqohku.app.util.DateUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -126,7 +133,11 @@ enum class InputTab(val label: String) {
 
 private enum class SubScreen { NONE, SETTINGS, MANAGE_SANTRI }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class
+)
 @Composable
 fun MainScaffold(
     factory: AppViewModelFactory,
@@ -144,6 +155,18 @@ fun MainScaffold(
     val editorState by halaqohVm.editorState.collectAsStateWithLifecycle()
     val santriState by santriVm.uiState.collectAsStateWithLifecycle()
     val exportState by exportVm.uiState.collectAsStateWithLifecycle()
+
+    var todayIso by remember { mutableStateOf(DateUtils.todayIso()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val latestToday = DateUtils.todayIso()
+                if (latestToday != todayIso) todayIso = latestToday
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Keep last non-null editor snapshot so exit transition animates smoothly instead of flashing blank
     var cachedEditorState by remember { mutableStateOf<SetoranEditorState?>(null) }
@@ -179,18 +202,26 @@ fun MainScaffold(
     }
 
     var snackbarJob by remember { mutableStateOf<Job?>(null) }
-    var isUndoSnackbarActive by remember { mutableStateOf(false) }
+    var snackbarToken by remember { mutableIntStateOf(0) }
+    var activeUndoToken by remember { mutableIntStateOf(-1) }
     fun showSnackbarNonBlocking(
         message: String,
         actionLabel: String? = null,
         duration: SnackbarDuration = SnackbarDuration.Short,
+        forceOverride: Boolean = false,
         onAction: (() -> Unit)? = null
     ) {
         val isUndoMessage = actionLabel != null
-        if (isUndoSnackbarActive && !isUndoMessage) return
+        val isErrorMessage = forceOverride || message.startsWith("Gagal ") || message.contains("tidak tersedia", ignoreCase = true)
+        if (activeUndoToken != -1 && !isUndoMessage && !isErrorMessage) return
+        val myToken = ++snackbarToken
         snackbarJob?.cancel()
+        if (isUndoMessage) {
+            activeUndoToken = myToken
+        } else if (isErrorMessage) {
+            activeUndoToken = -1
+        }
         snackbarJob = scope.launch {
-            isUndoSnackbarActive = isUndoMessage
             try {
                 val result = snackbarHostState.showSnackbar(
                     message = message,
@@ -201,7 +232,7 @@ fun MainScaffold(
                     onAction?.invoke()
                 }
             } finally {
-                if (isUndoMessage) isUndoSnackbarActive = false
+                if (activeUndoToken == myToken) activeUndoToken = -1
             }
         }
     }
@@ -226,7 +257,7 @@ fun MainScaffold(
                                 clipboard.setPrimaryClip(ClipData.newPlainText("Ziyadah HalaqohKu", event.text))
                                 showSnackbarNonBlocking(event.toastMessage)
                             } else {
-                                showSnackbarNonBlocking("Clipboard tidak tersedia")
+                                showSnackbarNonBlocking("Clipboard tidak tersedia", forceOverride = true)
                             }
                         }
                     }
@@ -246,7 +277,7 @@ fun MainScaffold(
                                 val shareIntent = CsvExporter.createShareIntent(context, event.tempFile)
                                 context.startActivity(Intent.createChooser(shareIntent, "Bagikan ${event.fileName}"))
                             }.onFailure {
-                                showSnackbarNonBlocking("Gagal membagikan CSV: ${it.localizedMessage}")
+                                showSnackbarNonBlocking("Gagal membagikan CSV: ${it.localizedMessage}", forceOverride = true)
                             }
                         }
                         is ExportEvent.LaunchSaveDocument -> {
@@ -264,7 +295,8 @@ fun MainScaffold(
     val fastSpatialFloat = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     val isAbsenTab = pagerState.currentPage == InputTab.ABSEN.ordinal
-    val showSetoranFab = currentDest == MainDestination.HARIAN && !isAbsenTab
+    val showSetoranFab = currentDest == MainDestination.HARIAN && !isAbsenTab && halaqohState.santriList.isNotEmpty()
+    val isImeVisible = WindowInsets.isImeVisible
 
     Box(
         modifier = Modifier
@@ -287,6 +319,7 @@ fun MainScaffold(
                                 visibleMonth = halaqohState.calendarWindow.month,
                                 visibleWeekStartIso = halaqohState.visibleWeekStartIso,
                                 selectedDateIso = halaqohState.selectedDateIso,
+                                todayIso = todayIso,
                                 onOpenDatePicker = {
                                     showDatePicker = true
                                 },
@@ -295,6 +328,7 @@ fun MainScaffold(
                             )
                             WeekStrip(
                                 selectedDateIso = halaqohState.selectedDateIso,
+                                todayIso = todayIso,
                                 jumpCurrentWeekTick = halaqohState.jumpCurrentWeekTick,
                                 calendarWindow = halaqohState.calendarWindow,
                                 forAbsen = isAbsenTab,
@@ -593,7 +627,11 @@ fun MainScaffold(
                         Modifier.imePadding()
                     } else Modifier
                 )
-                .navigationBarsPadding()
+                .then(
+                    if (!isImeVisible || !(isEditorOpen || subScreen == SubScreen.MANAGE_SANTRI)) {
+                        Modifier.navigationBarsPadding()
+                    } else Modifier
+                )
                 .padding(bottom = snackbarBottomPadding)
         )
     }
@@ -601,6 +639,7 @@ fun MainScaffold(
     if (showDatePicker) {
         HalaqohDatePickerDialog(
             selectedDateIso = halaqohState.selectedDateIso,
+            todayIso = todayIso,
             initialDisplayedMonth = halaqohState.calendarWindow.month,
             onSelectDate = halaqohVm::selectDateIso,
             onJumpToday = halaqohVm::selectToday,

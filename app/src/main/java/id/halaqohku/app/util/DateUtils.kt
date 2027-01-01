@@ -96,6 +96,15 @@ object DateUtils {
 
     fun formatShortDate(iso: String): String = parseIso(iso).format(shortDateFormatter)
 
+    fun formatShortDateWithYearIfNeeded(iso: String): String {
+        val date = parseIso(iso)
+        return if (date.year == LocalDate.now().year) {
+            date.format(shortDateFormatter)
+        } else {
+            date.format(shortDateYearFormatter)
+        }
+    }
+
     fun formatMonthLabel(iso: String): String = formatMonthLabel(YearMonth.from(parseIso(iso)))
 
     fun formatMonthLabel(ym: YearMonth): String =

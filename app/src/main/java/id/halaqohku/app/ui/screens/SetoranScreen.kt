@@ -59,6 +59,7 @@ import id.halaqohku.app.ui.components.SemanticTagPill
 import id.halaqohku.app.ui.components.halaqohSegmentedShapes
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.HalaqohUiState
+import id.halaqohku.app.util.DateUtils
 import id.halaqohku.app.util.QuranPages
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
@@ -208,9 +209,10 @@ fun SetoranScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val isToday = uiState.selectedDateIso == DateUtils.todayIso()
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Hari ini libur",
+                                text = if (isToday) "Hari ini libur" else "Tanggal ini libur",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -291,6 +293,7 @@ fun SetoranScreen(
                     items = uiState.todoSantri,
                     key = { _, todo -> "todo_${todo.santri.id}" }
                 ) { index, todo ->
+                    val isNeverSubmitted = todo.daysSinceLastSetoran == null
                     val subText = when (val days = todo.daysSinceLastSetoran) {
                         null -> "Belum pernah setor"
                         1L -> "1 hari sebelumnya"
@@ -316,13 +319,17 @@ fun SetoranScreen(
                             Text(
                                 text = subText,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = if (todo.isUrgent) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = when {
+                                        todo.isUrgent -> FontWeight.SemiBold
+                                        isNeverSubmitted -> FontWeight.Medium
+                                        else -> FontWeight.Normal
+                                    },
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = if (todo.isUrgent) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                color = when {
+                                    todo.isUrgent -> MaterialTheme.colorScheme.error
+                                    isNeverSubmitted -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -352,9 +359,14 @@ fun SetoranScreen(
             // Section 2: Sudah Tercatat (1 card per santri)
             if (uiState.doneSantri.isNotEmpty()) {
                 item(key = "header_done") {
+                    val doneCountLabel = if (uiState.totalZiyadahSessions > 0) {
+                        "${uiState.doneSantri.size} santri · ${uiState.totalZiyadahSessions} sesi Ziyadah"
+                    } else {
+                        "${uiState.doneSantri.size} santri"
+                    }
                     SectionLabelRow(
                         title = "SUDAH TERCATAT",
-                        countText = "${uiState.doneSantri.size} santri · ${uiState.totalZiyadahSessions} sesi Ziyadah",
+                        countText = doneCountLabel,
                         modifier = Modifier.padding(
                             top = if (uiState.todoSantri.isNotEmpty()) 18.dp else 4.dp,
                             bottom = 6.dp
@@ -396,8 +408,13 @@ fun SetoranScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     row.ziyadahSessions.forEach { zs ->
+                                        val juzLabel = if (zs.zJuzStart == zs.zJuzEnd) {
+                                            "J${zs.zJuzEnd}"
+                                        } else {
+                                            "J${zs.zJuzStart}-${zs.zJuzEnd}"
+                                        }
                                         SemanticTagPill(
-                                            text = "${zs.zNotation} · J${zs.zJuzEnd}",
+                                            text = "${zs.zNotation} · $juzLabel",
                                             containerColor = zSoft.container,
                                             contentColor = zSoft.content,
                                             bold = true

@@ -49,7 +49,14 @@ interface HalaqohDao {
     @Query("SELECT * FROM attendance WHERE dateIso = :dateIso AND session = :session")
     suspend fun getAttendanceForSession(dateIso: String, session: Int): List<AttendanceEntity>
 
-    @Query("SELECT DISTINCT dateIso FROM attendance WHERE dateIso >= :startIso AND dateIso <= :endIso")
+    @Query(
+        """
+        SELECT DISTINCT a.dateIso
+        FROM attendance a
+        INNER JOIN santri s ON s.id = a.santriId
+        WHERE s.isActive = 1 AND a.dateIso >= :startIso AND a.dateIso <= :endIso
+        """
+    )
     fun observeAttendanceDatesInRange(startIso: String, endIso: String): Flow<List<String>>
 
     @Query("SELECT * FROM attendance WHERE santriId = :santriId AND dateIso = :dateIso AND session = :session LIMIT 1")
@@ -71,6 +78,9 @@ interface HalaqohDao {
     suspend fun deleteAllAttendance()
 
     // --- Session Holidays ---
+    @Query("SELECT * FROM session_holidays WHERE dateIso = :dateIso")
+    fun observeHolidaysForDate(dateIso: String): Flow<List<SessionHolidayEntity>>
+
     @Query("SELECT * FROM session_holidays WHERE dateIso >= :startIso AND dateIso <= :endIso")
     fun observeHolidaysInRange(startIso: String, endIso: String): Flow<List<SessionHolidayEntity>>
 
@@ -178,6 +188,16 @@ interface HalaqohDao {
         """
     )
     suspend fun getLatestZiyadahEndForSantri(santriId: Long): Int?
+
+    @Query(
+        """
+        SELECT zEnd FROM setoran_entries
+        WHERE santriId = :santriId AND zEnd IS NOT NULL AND dateIso < :beforeDateIso
+        ORDER BY dateIso DESC, createdAt DESC, id DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getLatestZiyadahEndBeforeDate(santriId: Long, beforeDateIso: String): Int?
 
     // --- Export Count Queries (lightweight) ---
     @Query(
