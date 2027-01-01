@@ -18,7 +18,7 @@ interface HalaqohDao {
     @Query("SELECT * FROM santri WHERE isActive = 0 ORDER BY name COLLATE NOCASE ASC")
     fun observeArchivedSantri(): Flow<List<SantriEntity>>
 
-    @Query("SELECT id, name, isActive FROM santri ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT id, name, isActive, marhalah FROM santri ORDER BY name COLLATE NOCASE ASC")
     fun observeAllSantriSummary(): Flow<List<SantriIdName>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -213,7 +213,9 @@ interface HalaqohDao {
             SELECT a.dateIso, a.santriId
             FROM attendance a
             INNER JOIN santri s ON s.id = a.santriId
-            WHERE (:dateIso IS NULL OR a.dateIso = :dateIso)
+            LEFT JOIN session_holidays sh ON sh.dateIso = a.dateIso AND sh.session = a.session
+            WHERE COALESCE(sh.isHoliday, CASE WHEN strftime('%w', a.dateIso) IN ('0', '6') THEN 1 ELSE 0 END) = 0
+              AND (:dateIso IS NULL OR a.dateIso = :dateIso)
               AND (:monthPrefix IS NULL OR a.dateIso LIKE :monthPrefix || '%')
             GROUP BY a.dateIso, a.santriId
         )
@@ -242,7 +244,9 @@ interface HalaqohDao {
                MAX(CASE WHEN a.session = 2 THEN a.status END) AS session2Status
         FROM attendance a
         INNER JOIN santri s ON s.id = a.santriId
-        WHERE (:dateIso IS NULL OR a.dateIso = :dateIso)
+        LEFT JOIN session_holidays sh ON sh.dateIso = a.dateIso AND sh.session = a.session
+        WHERE COALESCE(sh.isHoliday, CASE WHEN strftime('%w', a.dateIso) IN ('0', '6') THEN 1 ELSE 0 END) = 0
+          AND (:dateIso IS NULL OR a.dateIso = :dateIso)
           AND (:monthPrefix IS NULL OR a.dateIso LIKE :monthPrefix || '%')
         GROUP BY a.dateIso, a.santriId, s.name
         ORDER BY a.dateIso ASC, s.name COLLATE NOCASE ASC

@@ -549,7 +549,7 @@ private fun RenameSessionDialog(
             TextField(
                 value = name,
                 onValueChange = { name = it.take(24) },
-                placeholder = { Text(if (sessionNumber == 1) "Contoh: Subuh" else "Contoh: Ashar") },
+                placeholder = { Text(if (sessionNumber == 1) "Contoh: Halqoh Subuh" else "Contoh: Halqoh Dhuha") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Words,

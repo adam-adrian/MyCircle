@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.halaqohku.app.data.db.Marhalah
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.ui.components.InitialsBadge
 import id.halaqohku.app.ui.components.halaqohSegmentedShapes
@@ -92,8 +93,8 @@ fun SantriScreen(
     onDismissAddDialog: () -> Unit,
     onQueryChange: (String) -> Unit,
     onToggleShowArchived: (Boolean) -> Unit,
-    onAddSantri: (name: String) -> Unit,
-    onUpdateSantri: (santri: SantriEntity, name: String) -> Unit,
+    onAddSantri: (name: String, marhalah: Marhalah) -> Unit,
+    onUpdateSantri: (santri: SantriEntity, name: String, marhalah: Marhalah) -> Unit,
     onArchiveSantri: (SantriEntity) -> Unit,
     onUnarchiveSantri: (SantriEntity) -> Unit,
     onDeleteSantriPermanently: (SantriEntity) -> Unit,
@@ -296,9 +297,10 @@ fun SantriScreen(
                     items = uiState.items,
                     key = { _, item -> item.santri.id }
                 ) { index, item ->
-                    val meta = item.lastZiyadahPage?.let { page ->
+                    val historyMeta = item.lastZiyadahPage?.let { page ->
                         "Terakhir Hal $page (J.${QuranPages.juzForPage(page)})"
                     } ?: "Belum ada riwayat ziyadah"
+                    val meta = "${item.santri.marhalah.label} · $historyMeta"
 
                     val itemShapes = halaqohSegmentedShapes(
                         index = index,
@@ -413,10 +415,11 @@ fun SantriScreen(
         SantriFormDialog(
             title = "Tambah Santri",
             initialName = "",
+            initialMarhalah = Marhalah.TAMHIDI,
             confirmLabel = "Tambah",
             onDismiss = onDismissAddDialog,
-            onConfirm = { name ->
-                onAddSantri(name)
+            onConfirm = { name, marhalah ->
+                onAddSantri(name, marhalah)
                 onDismissAddDialog()
             }
         )
@@ -426,10 +429,11 @@ fun SantriScreen(
         SantriFormDialog(
             title = "Edit Santri",
             initialName = santri.name,
+            initialMarhalah = santri.marhalah,
             confirmLabel = "Simpan",
             onDismiss = { editingSantriId = null },
-            onConfirm = { name ->
-                onUpdateSantri(santri, name)
+            onConfirm = { name, marhalah ->
+                onUpdateSantri(santri, name, marhalah)
                 editingSantriId = null
             }
         )
@@ -518,9 +522,11 @@ fun SantriFormDialog(
     initialName: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String) -> Unit
+    onConfirm: (name: String, marhalah: Marhalah) -> Unit,
+    initialMarhalah: Marhalah = Marhalah.TAMHIDI
 ) {
     var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    var marhalah by rememberSaveable(initialName, initialMarhalah) { mutableStateOf(initialMarhalah) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -535,31 +541,72 @@ fun SantriFormDialog(
         shape = MaterialTheme.shapes.extraLarge,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
-            TextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Nama Santri") },
-                placeholder = { Text("Contoh: Ahmad Fauzan") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Words,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (name.trim().isNotEmpty()) onConfirm(name)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nama Santri") },
+                    placeholder = { Text("Contoh: Ahmad Fauzan") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (name.trim().isNotEmpty()) onConfirm(name, marhalah)
+                        }
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                    colors = dialogTextFieldColors()
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Marhalah",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                    ) {
+                        Marhalah.entries.forEachIndexed { idx, option ->
+                            val checked = marhalah == option
+                            ToggleButton(
+                                checked = checked,
+                                onCheckedChange = { if (it) marhalah = option },
+                                modifier = Modifier.weight(1f),
+                                shapes = when (idx) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                },
+                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                )
+                            }
+                        }
                     }
-                ),
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
-                colors = dialogTextFieldColors()
-            )
+                }
+            }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name) },
+                onClick = { onConfirm(name, marhalah) },
                 enabled = name.trim().isNotEmpty(),
                 shapes = ButtonDefaults.shapes()
             ) {

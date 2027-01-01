@@ -7,6 +7,7 @@ import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.data.db.HalaqohDatabase
 import id.halaqohku.app.data.db.LastSetoranDateInfo
 import id.halaqohku.app.data.db.LastZiyadahInfo
+import id.halaqohku.app.data.db.Marhalah
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.data.db.SantriIdName
 import id.halaqohku.app.data.db.SessionHolidayEntity
@@ -72,12 +73,33 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
     fun observeSetoranExportCount(dateIso: String?, monthPrefix: String?): Flow<Int> =
         dao.observeSetoranExportCount(dateIso, monthPrefix)
 
-    suspend fun addSantri(name: String, groupNote: String) {
-        dao.insertSantri(SantriEntity(name = name.trim(), groupNote = groupNote.trim()))
+    suspend fun addSantri(
+        name: String,
+        groupNote: String,
+        marhalah: Marhalah = Marhalah.TAMHIDI
+    ) {
+        dao.insertSantri(
+            SantriEntity(
+                name = name.trim(),
+                groupNote = groupNote.trim(),
+                marhalah = marhalah
+            )
+        )
     }
 
-    suspend fun updateSantri(santri: SantriEntity, name: String, groupNote: String) {
-        dao.updateSantri(santri.copy(name = name.trim(), groupNote = groupNote.trim()))
+    suspend fun updateSantri(
+        santri: SantriEntity,
+        name: String,
+        groupNote: String,
+        marhalah: Marhalah = santri.marhalah
+    ) {
+        dao.updateSantri(
+            santri.copy(
+                name = name.trim(),
+                groupNote = groupNote.trim(),
+                marhalah = marhalah
+            )
+        )
     }
 
     /**

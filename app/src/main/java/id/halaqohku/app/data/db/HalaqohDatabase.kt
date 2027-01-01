@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
         SetoranEntryEntity::class,
         SessionHolidayEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(HalaqohConverters::class)
@@ -156,6 +156,14 @@ abstract class HalaqohDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `santri` ADD COLUMN `marhalah` TEXT NOT NULL DEFAULT 'TAMHIDI'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): HalaqohDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
@@ -170,7 +178,7 @@ abstract class HalaqohDatabase : RoomDatabase() {
                 "halaqohku.db"
             )
                 .setJournalMode(JournalMode.TRUNCATE)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

@@ -1,7 +1,10 @@
 package id.halaqohku.app.util
 
+import id.halaqohku.app.data.db.Marhalah
+
 /**
- * Standard 15-line Madinah Mushaf (604 pages, 30 juz) lookup utilities.
+ * Madinah Mushaf (604 pages, 30 juz) lookup utilities aligned with halaqoh-cli mushaf.ts
+ * (uniform 20 pages/juz: Juz 1 = 1..21, Juz 2..29 = 20 pages each, Juz 30 = 582..604).
  */
 object QuranPages {
     const val MIN_PAGE = 1
@@ -9,10 +12,10 @@ object QuranPages {
     const val MIN_JUZ = 1
     const val MAX_JUZ = 30
 
-    // Starting page number for Juz 1..30 in the standard Madinah Mushaf.
+    // Starting page number for Juz 1..30 aligned with halaqoh-cli / halaqohmaf.com.
     private val juzStartPages = intArrayOf(
-        1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
-        201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+        1, 22, 42, 62, 82, 102, 122, 142, 162, 182,
+        202, 222, 242, 262, 282, 302, 322, 342, 362, 382,
         402, 422, 442, 462, 482, 502, 522, 542, 562, 582
     )
 
@@ -29,6 +32,20 @@ object QuranPages {
         return juz
     }
 
+    /**
+     * Returns the 1..20 page index within the juz matching halaqoh-cli mushaf.ts
+     * (page 1 -> hal 1, pages 2..21 -> 1..20, pages 582..604 -> min(20, page - 581)).
+     */
+    fun pageInJuz(page: Int): Int {
+        val clamped = page.coerceIn(MIN_PAGE, MAX_PAGE)
+        return when {
+            clamped == 1 -> 1
+            clamped <= 21 -> clamped - 1
+            clamped >= 582 -> minOf(20, clamped - 581)
+            else -> ((clamped - 2) % 20) + 1
+        }
+    }
+
     fun startPageOfJuz(juz: Int): Int {
         val clamped = juz.coerceIn(MIN_JUZ, MAX_JUZ)
         return juzStartPages[clamped - 1]
@@ -40,15 +57,24 @@ object QuranPages {
     }
 
     /**
-     * Suggests the next starting page after [lastEndPage], jumping to the next juz start
-     * when the previous page finished a juz, and wrapping 604 -> 1.
+     * Suggests the next starting page after [lastEndPage] according to [marhalah]:
+     * - Within a juz, pages always advance forward (+1).
+     * - After finishing a juz, TAMHIDI steps backward to (juz - 1) start, while ITQON steps forward to (juz + 1) start.
      */
-    fun defaultNextZiyadahStart(lastEndPage: Int?): Int {
-        if (lastEndPage == null) return MIN_PAGE
+    fun defaultNextZiyadahStart(
+        lastEndPage: Int?,
+        marhalah: Marhalah = Marhalah.TAMHIDI
+    ): Int {
+        if (lastEndPage == null) {
+            return if (marhalah == Marhalah.TAMHIDI) startPageOfJuz(MAX_JUZ) else MIN_PAGE
+        }
         val clamped = lastEndPage.coerceIn(MIN_PAGE, MAX_PAGE)
         val currentJuz = juzForPage(clamped)
         return if (clamped >= endPageOfJuz(currentJuz)) {
-            if (currentJuz >= MAX_JUZ) MIN_PAGE else juzStartPages[currentJuz]
+            when (marhalah) {
+                Marhalah.TAMHIDI -> if (currentJuz <= MIN_JUZ) MIN_PAGE else startPageOfJuz(currentJuz - 1)
+                Marhalah.ITQON -> if (currentJuz >= MAX_JUZ) MIN_PAGE else startPageOfJuz(currentJuz + 1)
+            }
         } else {
             clamped + 1
         }
@@ -63,9 +89,13 @@ object QuranPages {
         val notation: String
     ) {
         fun formatConversion(): String {
-            val juzText = if (juzStart == juzEnd) "Juz $juzStart" else "Juz $juzStart-$juzEnd"
-            val halText = if (start == end) "Hal. $start" else "Hal. $start-$end"
-            return "$juzText $halText"
+            val pStart = pageInJuz(start)
+            val pEnd = pageInJuz(end)
+            return when {
+                start == end -> "Juz $juzStart Hal. $pStart"
+                juzStart == juzEnd -> if (pStart == pEnd) "Juz $juzStart Hal. $pStart" else "Juz $juzStart Hal. $pStart–$pEnd"
+                else -> "J$juzStart:$pStart–J$juzEnd:$pEnd"
+            }
         }
     }
 

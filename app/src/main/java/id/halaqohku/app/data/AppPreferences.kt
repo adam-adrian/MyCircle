@@ -25,8 +25,8 @@ data class AppSettings(
     fun nameForSession(session: Int): String = if (session == 1) session1Name else session2Name
 
     companion object {
-        const val DEFAULT_SESSION_1 = "Sesi 1"
-        const val DEFAULT_SESSION_2 = "Sesi 2"
+        const val DEFAULT_SESSION_1 = "Halqoh Subuh"
+        const val DEFAULT_SESSION_2 = "Halqoh Dhuha"
     }
 }
 

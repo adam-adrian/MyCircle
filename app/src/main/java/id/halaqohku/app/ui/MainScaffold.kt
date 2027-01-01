@@ -611,8 +611,8 @@ fun MainScaffold(
                         onDismissAddDialog = { showAddSantriDialog = false },
                         onQueryChange = santriVm::updateQuery,
                         onToggleShowArchived = santriVm::setShowArchived,
-                        onAddSantri = { name -> santriVm.addSantri(name, "") },
-                        onUpdateSantri = { santri, name -> santriVm.updateSantri(santri, name, santri.groupNote) },
+                        onAddSantri = { name, marhalah -> santriVm.addSantri(name, "", marhalah) },
+                        onUpdateSantri = { santri, name, marhalah -> santriVm.updateSantri(santri, name, santri.groupNote, marhalah) },
                         onArchiveSantri = santriVm::archiveSantri,
                         onUnarchiveSantri = santriVm::unarchiveSantri,
                         onDeleteSantriPermanently = santriVm::deleteSantriPermanently
@@ -648,6 +648,8 @@ fun MainScaffold(
                     onCommitZiyadahSession = halaqohVm::commitZiyadahSession,
                     onToggleEditZiyadahSession = halaqohVm::toggleEditZiyadahSession,
                     onDeleteEditingZiyadahSession = halaqohVm::deleteEditingZiyadahSession,
+                    onMurojaahPagesInput = halaqohVm::onMurojaahPagesInput,
+                    onSelectMurojaahPagesPreset = halaqohVm::selectMurojaahPagesPreset,
                     onStepMurojaahPages = halaqohVm::stepMurojaahPages,
                     onStepMurojaahReps = halaqohVm::stepMurojaahReps,
                     onToggleMurojaahPreset = halaqohVm::toggleMurojaahPreset,
@@ -699,8 +701,8 @@ fun MainScaffold(
             initialName = "",
             confirmLabel = "Tambah",
             onDismiss = { showAddSantriDialog = false },
-            onConfirm = { name ->
-                santriVm.addSantri(name, "")
+            onConfirm = { name, marhalah ->
+                santriVm.addSantri(name, "", marhalah)
                 showAddSantriDialog = false
             }
         )

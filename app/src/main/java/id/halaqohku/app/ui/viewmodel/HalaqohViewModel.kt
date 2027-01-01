@@ -11,6 +11,7 @@ import id.halaqohku.app.data.ThemeMode
 import id.halaqohku.app.data.ZiyadahSessionItem
 import id.halaqohku.app.data.db.AttendanceEntity
 import id.halaqohku.app.data.db.AttendanceStatus
+import id.halaqohku.app.data.db.Marhalah
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.data.db.SetoranEntryEntity
 import id.halaqohku.app.util.DateUtils
@@ -46,6 +47,7 @@ data class DayActivitySummary(
 data class SetoranEditorState(
     val santriId: Long,
     val santriNameFallback: String = "",
+    val santriMarhalah: Marhalah = Marhalah.TAMHIDI,
     val dateIso: String,
     val hadExisting: Boolean = false,
     val ziyadahSessions: List<ZiyadahSessionItem> = emptyList(),
@@ -157,6 +159,7 @@ data class HalaqohUiState(
     val settings: AppSettings = AppSettings(),
     val santriList: List<SantriEntity> = emptyList(),
     val allSantriNames: Map<Long, String> = emptyMap(),
+    val allSantriMarhalah: Map<Long, Marhalah> = emptyMap(),
     val todoSantri: List<TodoSantriRow> = emptyList(),
     val doneSantri: List<DoneSantriDailyRow> = emptyList(),
     val santriDailyBadges: Map<Long, String> = emptyMap(),
@@ -274,6 +277,7 @@ class HalaqohViewModel(
         val dateData = arr[5] as DateCombinedData
 
         val allNameMap = allSantriSummary.associate { it.id to it.name }
+        val allMarhalahMap = allSantriSummary.associate { it.id to it.marhalah }
         val activeIdSet = santriList.map { it.id }.toSet()
         val latestMap = dateData.latestZiyadah.associate { it.santriId to it.zEnd }
         val lastDateBySantri = dateData.lastSetoranDates.associate { it.santriId to it.lastDateIso }
@@ -342,6 +346,7 @@ class HalaqohViewModel(
             settings = settings,
             santriList = santriList,
             allSantriNames = allNameMap,
+            allSantriMarhalah = allMarhalahMap,
             todoSantri = todoRows,
             doneSantri = doneRows,
             santriDailyBadges = dailyBadges,
@@ -578,6 +583,7 @@ class HalaqohViewModel(
 
         val dateIso = selectedDate.value
         val fallbackName = state.allSantriNames[targetId] ?: "Santri"
+        val santriMarhalah = state.allSantriMarhalah[targetId] ?: Marhalah.TAMHIDI
 
         openEditorJob?.cancel()
         openEditorJob = viewModelScope.launch {
@@ -598,11 +604,12 @@ class HalaqohViewModel(
             } else null
 
             val sessions = existing?.ziyadahSessions.orEmpty()
-            val (nextPage, hint) = computeNextZiyadahDraft(sessions, previousLatest)
+            val (nextPage, hint) = computeNextZiyadahDraft(sessions, previousLatest, santriMarhalah)
             val initialNote = if (sessions.isEmpty()) existing?.note.orEmpty() else ""
             val initialState = SetoranEditorState(
                 santriId = targetId,
                 santriNameFallback = fallbackName,
+                santriMarhalah = santriMarhalah,
                 dateIso = dateIso,
                 hadExisting = entries.isNotEmpty(),
                 ziyadahSessions = sessions,
@@ -681,7 +688,8 @@ class HalaqohViewModel(
         updateEditor { current ->
             val fallback = computeNextZiyadahDraft(
                 current.ziyadahSessions,
-                current.previousLatestZiyadah
+                current.previousLatestZiyadah,
+                current.santriMarhalah
             ).first
             val rawStart = current.zStartText.toIntOrNull() ?: fallback
             val nextStart = when {
@@ -708,7 +716,8 @@ class HalaqohViewModel(
         updateEditor { current ->
             val fallback = computeNextZiyadahDraft(
                 current.ziyadahSessions,
-                current.previousLatestZiyadah
+                current.previousLatestZiyadah,
+                current.santriMarhalah
             ).first
             val startVal = (current.zStartText.toIntOrNull() ?: fallback)
                 .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
@@ -731,7 +740,8 @@ class HalaqohViewModel(
         updateEditor { current ->
             val fallback = computeNextZiyadahDraft(
                 current.ziyadahSessions,
-                current.previousLatestZiyadah
+                current.previousLatestZiyadah,
+                current.santriMarhalah
             ).first
             val startVal = (current.zStartText.toIntOrNull() ?: fallback)
                 .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
@@ -819,7 +829,8 @@ class HalaqohViewModel(
                 }
                 val (nextPage, hint) = computeNextZiyadahDraft(
                     updatedSessions,
-                    current.previousLatestZiyadah
+                    current.previousLatestZiyadah,
+                    current.santriMarhalah
                 )
                 updateEditor {
                     it.copy(
@@ -846,7 +857,8 @@ class HalaqohViewModel(
             if (current.editingSessionIndex == index) {
                 val (nextPage, hint) = computeNextZiyadahDraft(
                     current.ziyadahSessions,
-                    current.previousLatestZiyadah
+                    current.previousLatestZiyadah,
+                    current.santriMarhalah
                 )
                 current.copy(
                     editingSessionIndex = null,
@@ -878,7 +890,8 @@ class HalaqohViewModel(
             val updated = current.ziyadahSessions.toMutableList().apply { removeAt(idx) }
             val (nextPage, hint) = computeNextZiyadahDraft(
                 updated,
-                current.previousLatestZiyadah
+                current.previousLatestZiyadah,
+                current.santriMarhalah
             )
             current.copy(
                 ziyadahSessions = updated,
@@ -890,6 +903,28 @@ class HalaqohViewModel(
                 draftHint = hint,
                 validationError = null
             )
+        }
+    }
+
+    fun onMurojaahPagesInput(raw: String) {
+        val digits = normalizePageInput(raw)
+        val parsed = digits.toIntOrNull()?.coerceIn(0, QuranPages.MAX_PAGE) ?: 0
+        updateEditor { current ->
+            val nextReps = if (parsed > 0 && current.mReps == 0) 1 else current.mReps
+            if (parsed == current.mPages && nextReps == current.mReps) return@updateEditor current
+            current.copy(mPages = parsed, mReps = nextReps, validationError = null)
+        }
+    }
+
+    fun selectMurojaahPagesPreset(pages: Int) {
+        val clamped = pages.coerceIn(0, QuranPages.MAX_PAGE)
+        updateEditor { current ->
+            if (current.mPages == clamped && current.mReps > 0) {
+                current.copy(mPages = 0, mReps = 0, validationError = null)
+            } else {
+                val nextReps = if (current.mReps == 0) 1 else current.mReps
+                current.copy(mPages = clamped, mReps = nextReps, validationError = null)
+            }
         }
     }
 
@@ -1085,12 +1120,11 @@ class HalaqohViewModel(
         val lines = uiState.value.doneSantri
             .filter { it.ziyadahSessions.isNotEmpty() }
             .sortedBy { it.santriName.lowercase() }
-            .map { row ->
-                val merged = mergeContiguousRanges(row.ziyadahSessions)
-                val notation = merged.joinToString(", ") { (s, e) ->
-                    if (e == s) "$s" else "$s+${e - s}"
+            .flatMap { row ->
+                mergeContiguousRanges(row.ziyadahSessions).map { (s, e) ->
+                    val notation = if (e == s) "$s" else "$s+${e - s}"
+                    "$notation ${row.santriName}"
                 }
-                "$notation ${row.santriName}"
             }
         viewModelScope.launch {
             if (lines.isEmpty()) {
@@ -1107,11 +1141,10 @@ class HalaqohViewModel(
     }
 
     private fun mergeContiguousRanges(sessions: List<ZiyadahSessionItem>): List<Pair<Int, Int>> {
-        val sorted = sessions.sortedBy { it.zStart }
         val merged = mutableListOf<Pair<Int, Int>>()
-        for (s in sorted) {
+        for (s in sessions) {
             val prev = merged.lastOrNull()
-            if (prev != null && s.zStart <= prev.second + 1) {
+            if (prev != null && s.zStart >= prev.first && s.zStart <= prev.second + 1) {
                 merged[merged.lastIndex] = prev.first to maxOf(prev.second, s.zEnd)
             } else {
                 merged.add(s.zStart to s.zEnd)
@@ -1122,18 +1155,20 @@ class HalaqohViewModel(
 
     private fun computeNextZiyadahDraft(
         todaySessions: List<ZiyadahSessionItem>,
-        latestEndBeforeOrOnDate: Int?
+        latestEndBeforeOrOnDate: Int?,
+        marhalah: Marhalah = Marhalah.TAMHIDI
     ): Pair<Int, String> {
         if (todaySessions.isNotEmpty()) {
             val last = todaySessions.last()
-            val nextPage = QuranPages.defaultNextZiyadahStart(last.zEnd)
+            val nextPage = QuranPages.defaultNextZiyadahStart(last.zEnd, marhalah)
             val hint = if (last.timeLabel.isNotBlank()) "lanjutan dari ${last.timeLabel}" else "lanjutan sesi sebelumnya"
             return nextPage to hint
         }
         if (latestEndBeforeOrOnDate != null) {
-            return QuranPages.defaultNextZiyadahStart(latestEndBeforeOrOnDate) to "lanjutan otomatis"
+            return QuranPages.defaultNextZiyadahStart(latestEndBeforeOrOnDate, marhalah) to "lanjutan otomatis"
         }
-        return QuranPages.MIN_PAGE to "saran awal Hal. 1"
+        val startPage = QuranPages.defaultNextZiyadahStart(null, marhalah)
+        return startPage to "saran awal Hal. $startPage"
     }
 
     private fun aggregateDailyRow(
@@ -1222,6 +1257,7 @@ class HalaqohViewModel(
         if (state == null) return
         savedStateHandle[KEY_ED_SANTRI_ID] = state.santriId
         savedStateHandle[KEY_ED_SANTRI_FALLBACK] = state.santriNameFallback
+        savedStateHandle[KEY_ED_MARHALAH] = state.santriMarhalah.name
         savedStateHandle[KEY_ED_DATE] = state.dateIso
         savedStateHandle[KEY_ED_HAD_EXISTING] = state.hadExisting
         savedStateHandle[KEY_ED_SESSIONS] = encodeSessions(state.ziyadahSessions)
@@ -1249,6 +1285,7 @@ class HalaqohViewModel(
         return SetoranEditorState(
             santriId = santriId,
             santriNameFallback = savedStateHandle.get<String>(KEY_ED_SANTRI_FALLBACK).orEmpty(),
+            santriMarhalah = Marhalah.fromCode(savedStateHandle.get<String>(KEY_ED_MARHALAH)),
             dateIso = dateIso,
             hadExisting = savedStateHandle.get<Boolean>(KEY_ED_HAD_EXISTING) ?: false,
             ziyadahSessions = sessions,
@@ -1296,6 +1333,7 @@ class HalaqohViewModel(
         private const val KEY_ED_OPEN = "ed_open"
         private const val KEY_ED_SANTRI_ID = "ed_santri_id"
         private const val KEY_ED_SANTRI_FALLBACK = "ed_santri_fallback"
+        private const val KEY_ED_MARHALAH = "ed_marhalah"
         private const val KEY_ED_DATE = "ed_date"
         private const val KEY_ED_HAD_EXISTING = "ed_had_existing"
         private const val KEY_ED_SESSIONS = "ed_sessions"

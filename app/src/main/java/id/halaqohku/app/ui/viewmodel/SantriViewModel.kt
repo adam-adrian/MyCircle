@@ -3,6 +3,7 @@ package id.halaqohku.app.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.halaqohku.app.data.HalaqohRepository
+import id.halaqohku.app.data.db.Marhalah
 import id.halaqohku.app.data.db.SantriEntity
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,14 +77,14 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
         showArchived.value = archived
     }
 
-    fun addSantri(name: String, groupNote: String) {
+    fun addSantri(name: String, groupNote: String, marhalah: Marhalah = Marhalah.TAMHIDI) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         val duplicate = activeSantriCache.any {
             it.name.equals(trimmed, ignoreCase = true)
         }
         viewModelScope.launch {
-            repository.addSantri(trimmed, groupNote)
+            repository.addSantri(trimmed, groupNote, marhalah)
             val msg = if (duplicate) {
                 "$trimmed ditambahkan (nama serupa sudah ada)"
             } else {
@@ -93,11 +94,16 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
         }
     }
 
-    fun updateSantri(santri: SantriEntity, name: String, groupNote: String) {
+    fun updateSantri(
+        santri: SantriEntity,
+        name: String,
+        groupNote: String,
+        marhalah: Marhalah = santri.marhalah
+    ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            repository.updateSantri(santri, trimmed, groupNote)
+            repository.updateSantri(santri, trimmed, groupNote, marhalah)
             _messages.send("Data $trimmed diperbarui")
         }
     }

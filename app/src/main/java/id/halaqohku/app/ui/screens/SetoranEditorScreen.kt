@@ -135,6 +135,8 @@ fun SetoranEditorScreen(
     onCommitZiyadahSession: () -> Unit,
     onToggleEditZiyadahSession: (Int) -> Unit,
     onDeleteEditingZiyadahSession: () -> Unit,
+    onMurojaahPagesInput: (String) -> Unit,
+    onSelectMurojaahPagesPreset: (Int) -> Unit,
     onStepMurojaahPages: (Int) -> Unit,
     onStepMurojaahReps: (Int) -> Unit,
     onToggleMurojaahPreset: (Int) -> Unit,
@@ -906,6 +908,8 @@ fun SetoranEditorScreen(
                     MurojaahSheetContent(
                         mPages = editorState.mPages,
                         mReps = editorState.mReps,
+                        onPagesInput = onMurojaahPagesInput,
+                        onSelectPagesPreset = onSelectMurojaahPagesPreset,
                         onStepPages = onStepMurojaahPages,
                         onStepReps = onStepMurojaahReps,
                         onTogglePreset = onToggleMurojaahPreset,
@@ -1303,22 +1307,28 @@ private fun FlatCounterStepper(
 private fun MurojaahSheetContent(
     mPages: Int,
     mReps: Int,
+    onPagesInput: (String) -> Unit,
+    onSelectPagesPreset: (Int) -> Unit,
     onStepPages: (Int) -> Unit,
     onStepReps: (Int) -> Unit,
     onTogglePreset: (Int) -> Unit,
     onClear: () -> Unit,
     onDone: () -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     val hasMurojaah = mPages > 0 && mReps > 0
+    val pagePresets = listOf(5, 10, 20)
     val presetRows = listOf(listOf(1, 2, 3), listOf(5, 7, 10))
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
             .padding(bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1350,7 +1360,7 @@ private fun MurojaahSheetContent(
             }
             TextButton(
                 onClick = onClear,
-                enabled = hasMurojaah,
+                enabled = mPages > 0 || mReps > 0,
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1363,13 +1373,17 @@ private fun MurojaahSheetContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            FlatCounterStepper(
+            FlatEditableStepper(
                 label = "Hal",
-                displayValue = mPages.toString(),
+                value = if (mPages > 0) mPages.toString() else "",
+                isDraft = false,
                 canDecrement = mPages > 0,
                 canIncrement = mPages < QuranPages.MAX_PAGE,
+                onValueChange = onPagesInput,
                 onDecrement = { onStepPages(-1) },
                 onIncrement = { onStepPages(1) },
+                imeAction = ImeAction.Done,
+                onImeAction = { focusManager.clearFocus() },
                 modifier = Modifier.weight(1f)
             )
             FlatCounterStepper(
@@ -1384,6 +1398,61 @@ private fun MurojaahSheetContent(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Halaman cepat",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+            ) {
+                pagePresets.forEachIndexed { idx, pages ->
+                    val checked = hasMurojaah && mPages == pages
+                    val shapes = when (idx) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        pagePresets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    }
+                    ToggleButton(
+                        checked = checked,
+                        onCheckedChange = {
+                            focusManager.clearFocus()
+                            onSelectPagesPreset(pages)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp),
+                        shapes = shapes,
+                        colors = ToggleButtonDefaults.toggleButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Text(
+                            text = "$pages hal",
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "Pengulangan",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp)
+            )
             presetRows.forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1398,10 +1467,13 @@ private fun MurojaahSheetContent(
                         }
                         ToggleButton(
                             checked = checked,
-                            onCheckedChange = { onTogglePreset(reps) },
+                            onCheckedChange = {
+                                focusManager.clearFocus()
+                                onTogglePreset(reps)
+                            },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp),
+                                .heightIn(min = 44.dp),
                             shapes = shapes,
                             colors = ToggleButtonDefaults.toggleButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1426,7 +1498,10 @@ private fun MurojaahSheetContent(
         }
 
         Button(
-            onClick = onDone,
+            onClick = {
+                focusManager.clearFocus()
+                onDone()
+            },
             shapes = ButtonDefaults.shapes(),
             modifier = Modifier
                 .fillMaxWidth()

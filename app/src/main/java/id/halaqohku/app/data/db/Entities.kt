@@ -18,12 +18,28 @@ enum class AttendanceStatus(val code: String, val label: String) {
     }
 }
 
+enum class Marhalah(val label: String) {
+    TAMHIDI("Tamhidi"),
+    ITQON("Itqon");
+
+    companion object {
+        fun fromCode(code: String?): Marhalah =
+            entries.firstOrNull { it.name.equals(code, ignoreCase = true) } ?: TAMHIDI
+    }
+}
+
 class HalaqohConverters {
     @TypeConverter
     fun fromStatus(status: AttendanceStatus?): String? = status?.code
 
     @TypeConverter
     fun toStatus(code: String?): AttendanceStatus? = AttendanceStatus.fromCode(code)
+
+    @TypeConverter
+    fun fromMarhalah(marhalah: Marhalah?): String = (marhalah ?: Marhalah.TAMHIDI).name
+
+    @TypeConverter
+    fun toMarhalah(code: String?): Marhalah = Marhalah.fromCode(code)
 }
 
 @Entity(tableName = "santri")
@@ -32,7 +48,8 @@ data class SantriEntity(
     val name: String,
     val groupNote: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val marhalah: Marhalah = Marhalah.TAMHIDI
 )
 
 /**
@@ -134,7 +151,8 @@ data class LastSetoranDateInfo(
 data class SantriIdName(
     val id: Long,
     val name: String,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val marhalah: Marhalah = Marhalah.TAMHIDI
 )
 
 data class AttendanceExportRow(
