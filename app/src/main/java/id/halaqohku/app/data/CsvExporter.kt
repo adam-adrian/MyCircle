@@ -19,7 +19,6 @@ object CsvExporter {
         session2Name: String
     ): String {
         val sb = StringBuilder()
-        sb.append('\uFEFF')
         sb.append(
             listOf("Tanggal", "Nama Santri", session1Name, session2Name)
                 .joinToString(",") { escapeCsv(it) }
@@ -40,7 +39,6 @@ object CsvExporter {
 
     fun buildSetoranCsv(rows: List<SetoranExportRow>): String {
         val sb = StringBuilder()
-        sb.append('\uFEFF')
         sb.append(
             listOf(
                 "Tanggal",
