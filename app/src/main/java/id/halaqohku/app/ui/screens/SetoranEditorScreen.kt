@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -100,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.halaqohku.app.data.db.SantriEntity
 import id.halaqohku.app.ui.components.halaqohSegmentedShapes
+import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.theme.tonalTextFieldColors
 import id.halaqohku.app.ui.viewmodel.SetoranEditorState
 import id.halaqohku.app.util.DateUtils
@@ -194,7 +197,12 @@ fun SetoranEditorScreen(
 
     val editingSession = editorState.editingSessionIndex?.let { editorState.ziyadahSessions.getOrNull(it) }
     val isEditingChip = editingSession != null
-    val activeDelta = if (!editorState.isZiyadahDraft && zParsed is QuranPages.ZiyadahParseResult.Valid) {
+    val activeDelta = if (
+        !editorState.isZiyadahDraft &&
+        editorState.zStartText.isNotBlank() &&
+        editorState.zEndText.isNotBlank() &&
+        zParsed is QuranPages.ZiyadahParseResult.Valid
+    ) {
         zParsed.range.end - zParsed.range.start
     } else -1
 
@@ -203,17 +211,28 @@ fun SetoranEditorScreen(
     val hasWirid = editorState.wiridJuz.isNotEmpty()
     val murojaahSummary = if (hasMurojaah) "${editorState.mPages}×${editorState.mReps}" else ""
     val wiridSummary = if (hasWirid) QuranPages.formatWiridSummary(editorState.wiridJuz) else ""
-    val hasOrphanDraftNote = editorState.isZiyadahDraft &&
+    val hasDraftNote = editorState.isZiyadahDraft &&
         !isEditingChip &&
         editorState.zNoteText.isNotBlank() &&
-        editorState.ziyadahSessions.isNotEmpty()
+        editorState.zStartText.isNotBlank()
+    val draftNoteHelper = when {
+        !hasDraftNote -> ""
+        editorState.ziyadahSessions.isNotEmpty() ->
+            "Ketuk '+ Sesi' untuk mengaitkan catatan ke Hal. ${editorState.zStartText}"
+        else ->
+            "Disimpan sebagai catatan harian · ketuk '+ Sesi' untuk mengaitkan ke Hal. ${editorState.zStartText}"
+    }
 
     val notePlaceholder = when {
         editingSession != null -> "Catatan sesi ${editingSession.zNotation}"
+        editorState.isZiyadahDraft && editorState.ziyadahSessions.isEmpty() && editorState.zStartText.isNotBlank() ->
+            "Catatan harian (atau '+ Sesi' utk Hal. ${editorState.zStartText})"
         editorState.isZiyadahDraft && editorState.zStartText.isNotBlank() ->
-            "Catatan Hal. ${editorState.zStartText} (draf)"
+            "Catatan sesi Hal. ${editorState.zStartText} (draf)"
         else -> "Catatan sesi"
     }
+
+    val isImeVisible = WindowInsets.isImeVisible
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -449,7 +468,11 @@ fun SetoranEditorScreen(
                         }
 
                         // Stable-width committed sessions strip (zero layout shift & zero wrapping)
-                        if (editorState.ziyadahSessions.isNotEmpty()) {
+                        AnimatedVisibility(
+                            visible = editorState.ziyadahSessions.isNotEmpty(),
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -553,12 +576,15 @@ fun SetoranEditorScreen(
 
                         // Connected M3E ToggleButton group for quick page count
                         val deltaOptions = listOf(0 to "1 hal", 1 to "+1", 2 to "+2")
+                        val startForDelta = (zStartInt ?: QuranPages.MIN_PAGE)
+                            .coerceIn(QuranPages.MIN_PAGE, QuranPages.MAX_PAGE)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
                         ) {
                             deltaOptions.forEachIndexed { index, (delta, label) ->
                                 val checked = activeDelta == delta
+                                val canApplyDelta = startForDelta + delta <= QuranPages.MAX_PAGE
                                 val shapes = when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     deltaOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -566,6 +592,7 @@ fun SetoranEditorScreen(
                                 }
                                 ToggleButton(
                                     checked = checked,
+                                    enabled = canApplyDelta,
                                     onCheckedChange = { onApplyZiyadahQuickDelta(delta) },
                                     modifier = Modifier
                                         .weight(1f)
@@ -620,9 +647,13 @@ fun SetoranEditorScreen(
                                     .fillMaxWidth()
                                     .focusRequester(noteFocusRequester)
                             )
-                            if (hasOrphanDraftNote) {
+                            AnimatedVisibility(
+                                visible = draftNoteHelper.isNotEmpty(),
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
                                 Text(
-                                    text = "Ketuk '+ Sesi' untuk mengaitkan catatan ke Hal. ${editorState.zStartText}",
+                                    text = draftNoteHelper,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(start = 4.dp)
@@ -776,7 +807,7 @@ fun SetoranEditorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
+                        .then(if (!isImeVisible) Modifier.navigationBarsPadding() else Modifier)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1058,11 +1089,23 @@ private fun FlatEditableStepper(
     modifier: Modifier = Modifier,
     fieldFocusRequester: FocusRequester? = null
 ) {
+    val semantics = LocalSemanticPalette.current
     val textColor = if (isDraft) {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
     } else {
         MaterialTheme.colorScheme.onSurface
     }
+    val btnColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = semantics.stepperButtonContainer,
+        contentColor = semantics.stepperButtonContent,
+        disabledContainerColor = semantics.stepperButtonContainer.copy(alpha = 0.4f),
+        disabledContentColor = semantics.stepperButtonContent.copy(alpha = 0.34f)
+    )
+    val btnShapes = IconButtonDefaults.shapes(
+        shape = RoundedCornerShape(10.dp),
+        pressedShape = RoundedCornerShape(12.dp)
+    )
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1081,13 +1124,15 @@ private fun FlatEditableStepper(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onDecrement,
                     enabled = canDecrement,
-                    shapes = IconButtonDefaults.shapes(),
+                    shapes = btnShapes,
+                    colors = btnColors,
                     modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
@@ -1145,10 +1190,11 @@ private fun FlatEditableStepper(
                     )
                 }
 
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onIncrement,
                     enabled = canIncrement,
-                    shapes = IconButtonDefaults.shapes(),
+                    shapes = btnShapes,
+                    colors = btnColors,
                     modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
@@ -1173,6 +1219,18 @@ private fun FlatCounterStepper(
     onIncrement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val semantics = LocalSemanticPalette.current
+    val btnColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = semantics.stepperButtonContainer,
+        contentColor = semantics.stepperButtonContent,
+        disabledContainerColor = semantics.stepperButtonContainer.copy(alpha = 0.4f),
+        disabledContentColor = semantics.stepperButtonContent.copy(alpha = 0.34f)
+    )
+    val btnShapes = IconButtonDefaults.shapes(
+        shape = RoundedCornerShape(10.dp),
+        pressedShape = RoundedCornerShape(12.dp)
+    )
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1191,14 +1249,16 @@ private fun FlatCounterStepper(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onDecrement,
                     enabled = canDecrement,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(46.dp)
+                    shapes = btnShapes,
+                    colors = btnColors,
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
@@ -1220,11 +1280,12 @@ private fun FlatCounterStepper(
                     modifier = Modifier.weight(1f)
                 )
 
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onIncrement,
                     enabled = canIncrement,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(46.dp)
+                    shapes = btnShapes,
+                    colors = btnColors,
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -1271,18 +1332,21 @@ private fun MurojaahSheetContent(
                         fontWeight = FontWeight.Bold
                     )
                 )
-                if (hasMurojaah) {
-                    Text(
-                        text = "${mPages * mReps} hal",
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+                Text(
+                    text = if (hasMurojaah) "${mPages * mReps} hal" else " ",
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (hasMurojaah) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0f)
+                    },
+                    modifier = Modifier.heightIn(min = 16.dp)
+                )
             }
             TextButton(
                 onClick = onClear,
@@ -1404,19 +1468,22 @@ private fun WiridSheetContent(
                         fontWeight = FontWeight.Bold
                     )
                 )
-                if (hasWirid) {
-                    Text(
-                        text = summary,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = if (hasWirid) summary else " ",
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (hasWirid) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0f)
+                    },
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = 16.dp)
+                )
             }
             TextButton(
                 onClick = onClear,
