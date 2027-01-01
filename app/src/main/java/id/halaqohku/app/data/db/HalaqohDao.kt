@@ -106,7 +106,14 @@ interface HalaqohDao {
     @Query("SELECT * FROM setoran_entries WHERE santriId = :santriId AND dateIso = :dateIso ORDER BY createdAt ASC, id ASC")
     suspend fun getSetoranForSantriOnDate(santriId: Long, dateIso: String): List<SetoranEntryEntity>
 
-    @Query("SELECT DISTINCT dateIso FROM setoran_entries WHERE dateIso >= :startIso AND dateIso <= :endIso")
+    @Query(
+        """
+        SELECT DISTINCT se.dateIso
+        FROM setoran_entries se
+        INNER JOIN santri s ON s.id = se.santriId
+        WHERE s.isActive = 1 AND se.dateIso >= :startIso AND se.dateIso <= :endIso
+        """
+    )
     fun observeSetoranDatesInRange(startIso: String, endIso: String): Flow<List<String>>
 
     @Query("SELECT * FROM setoran_entries WHERE id = :id LIMIT 1")

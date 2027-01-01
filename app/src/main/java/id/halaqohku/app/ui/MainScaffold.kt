@@ -19,10 +19,12 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
@@ -95,6 +98,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import id.halaqohku.app.data.CalendarIndicatorMode
 import id.halaqohku.app.data.CsvExporter
 import id.halaqohku.app.ui.components.HalaqohDatePickerDialog
 import id.halaqohku.app.ui.components.HalaqohMonthTopBar
@@ -326,12 +330,13 @@ fun MainScaffold(
                                 onJumpToday = halaqohVm::selectToday,
                                 onOpenSettings = { subScreen = SubScreen.SETTINGS }
                             )
+                            val indicatorMode = halaqohState.settings.calendarIndicatorMode
                             WeekStrip(
                                 selectedDateIso = halaqohState.selectedDateIso,
                                 todayIso = todayIso,
                                 jumpCurrentWeekTick = halaqohState.jumpCurrentWeekTick,
                                 calendarWindow = halaqohState.calendarWindow,
-                                forAbsen = isAbsenTab,
+                                indicatorMode = indicatorMode,
                                 onSelectDate = halaqohVm::selectDateIso,
                                 onVisibleWeekChanged = halaqohVm::onVisibleWeekChanged
                             )
@@ -345,18 +350,58 @@ fun MainScaffold(
                             ) {
                                 InputTab.entries.forEachIndexed { index, tab ->
                                     val selected = pagerState.currentPage == index
+                                    val showTabDot = indicatorMode == CalendarIndicatorMode.RINGKAS && !halaqohState.isFullHoliday
+                                    val tabHasData = when (tab) {
+                                        InputTab.SETORAN -> halaqohState.selectedDateHasSetoran
+                                        InputTab.ABSEN -> halaqohState.selectedDateHasAttendance
+                                    }
                                     Tab(
                                         selected = selected,
                                         onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
                                         selectedContentColor = MaterialTheme.colorScheme.primary,
                                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         text = {
-                                            Text(
-                                                text = tab.label,
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = tab.label,
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    )
                                                 )
-                                            )
+                                                if (showTabDot) {
+                                                    if (tabHasData) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(5.dp)
+                                                                .background(
+                                                                    color = if (selected) {
+                                                                        MaterialTheme.colorScheme.primary
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                                                                    },
+                                                                    shape = CircleShape
+                                                                )
+                                                        )
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(5.dp)
+                                                                .border(
+                                                                    width = 1.dp,
+                                                                    color = if (selected) {
+                                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                                                    },
+                                                                    shape = CircleShape
+                                                                )
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     )
                                 }
@@ -533,6 +578,7 @@ fun MainScaffold(
                         onShareCsv = { kind -> exportVm.requestShareCsv(context, kind) },
                         onCopyWaLog = halaqohVm::copyDailyZiyadahWaFormat,
                         onSelectThemeMode = halaqohVm::setThemeMode,
+                        onSelectCalendarIndicatorMode = halaqohVm::setCalendarIndicatorMode,
                         onClearAllRecords = exportVm::clearAllRecords
                     )
                 }

@@ -67,7 +67,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import id.halaqohku.app.BuildConfig
 import id.halaqohku.app.data.AppSettings
+import id.halaqohku.app.data.CalendarIndicatorMode
 import id.halaqohku.app.data.ThemeMode
+import id.halaqohku.app.ui.components.CalendarIndicatorModeConnectedButtonGroup
 import id.halaqohku.app.ui.components.ExportRangeConnectedButtonGroup
 import id.halaqohku.app.ui.components.ThemeModeConnectedButtonGroup
 import id.halaqohku.app.ui.components.halaqohSegmentedShapes
@@ -107,6 +109,7 @@ fun SettingsScreen(
     onShareCsv: (ExportKind) -> Unit,
     onCopyWaLog: () -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectCalendarIndicatorMode: (CalendarIndicatorMode) -> Unit,
     onClearAllRecords: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -337,6 +340,27 @@ fun SettingsScreen(
                                 selectedMode = appSettings.themeMode,
                                 onSelectMode = onSelectThemeMode,
                                 modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Indikator Kalender",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            CalendarIndicatorModeConnectedButtonGroup(
+                                selectedMode = appSettings.calendarIndicatorMode,
+                                onSelectMode = onSelectCalendarIndicatorMode,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = when (appSettings.calendarIndicatorMode) {
+                                    CalendarIndicatorMode.DUA_TITIK -> "Kiri = Setoran, kanan = Absen"
+                                    CalendarIndicatorMode.RINGKAS -> "1 titik 3-status + tanda pada tab Setoran & Absen"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
