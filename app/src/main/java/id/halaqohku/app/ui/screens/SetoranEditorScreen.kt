@@ -35,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -527,19 +526,9 @@ fun SetoranEditorScreen(
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 labelColor = MaterialTheme.colorScheme.onSurface,
-                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                             ),
-                                            leadingIcon = if (isSelected) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-                                            } else null,
                                             label = {
                                                 Row(
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -547,6 +536,8 @@ fun SetoranEditorScreen(
                                                 ) {
                                                     Text(
                                                         text = session.zNotation,
+                                                        maxLines = 1,
+                                                        softWrap = false,
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             fontWeight = FontWeight.SemiBold,
                                                             fontFeatureSettings = "tnum"
@@ -555,11 +546,13 @@ fun SetoranEditorScreen(
                                                     if (session.timeLabel.isNotBlank()) {
                                                         Text(
                                                             text = session.timeLabel,
+                                                            maxLines = 1,
+                                                            softWrap = false,
                                                             style = MaterialTheme.typography.labelSmall.copy(
                                                                 fontFeatureSettings = "tnum"
                                                             ),
                                                             color = if (isSelected) {
-                                                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
                                                             } else {
                                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                                             }
@@ -570,7 +563,11 @@ fun SetoranEditorScreen(
                                                             modifier = Modifier
                                                                 .size(5.dp)
                                                                 .background(
-                                                                    color = MaterialTheme.colorScheme.primary,
+                                                                    color = if (isSelected) {
+                                                                        MaterialTheme.colorScheme.onPrimary
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.primary
+                                                                    },
                                                                     shape = CircleShape
                                                                 )
                                                         )
