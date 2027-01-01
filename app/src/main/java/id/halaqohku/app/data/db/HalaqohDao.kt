@@ -15,6 +15,9 @@ interface HalaqohDao {
     @Query("SELECT * FROM santri WHERE isActive = 1 ORDER BY name COLLATE NOCASE ASC")
     fun observeActiveSantri(): Flow<List<SantriEntity>>
 
+    @Query("SELECT * FROM santri WHERE isActive = 0 ORDER BY name COLLATE NOCASE ASC")
+    fun observeArchivedSantri(): Flow<List<SantriEntity>>
+
     @Query("SELECT id, name, isActive FROM santri ORDER BY name COLLATE NOCASE ASC")
     fun observeAllSantriSummary(): Flow<List<SantriIdName>>
 
@@ -29,6 +32,9 @@ interface HalaqohDao {
 
     @Query("UPDATE santri SET isActive = 0 WHERE id = :santriId")
     suspend fun archiveSantri(santriId: Long)
+
+    @Query("UPDATE santri SET isActive = 1 WHERE id = :santriId")
+    suspend fun unarchiveSantri(santriId: Long)
 
     @Delete
     suspend fun deleteSantri(santri: SantriEntity)

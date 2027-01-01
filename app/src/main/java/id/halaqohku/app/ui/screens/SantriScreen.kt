@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,10 +24,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -39,6 +42,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -53,7 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -77,13 +84,16 @@ fun SantriScreen(
     onOpenAddDialog: () -> Unit,
     onDismissAddDialog: () -> Unit,
     onQueryChange: (String) -> Unit,
+    onToggleShowArchived: (Boolean) -> Unit,
     onAddSantri: (name: String) -> Unit,
     onUpdateSantri: (santri: SantriEntity, name: String) -> Unit,
     onArchiveSantri: (SantriEntity) -> Unit,
+    onUnarchiveSantri: (SantriEntity) -> Unit,
     onDeleteSantriPermanently: (SantriEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val focusManager = LocalFocusManager.current
     val isScrolled by remember { derivedStateOf { listState.canScrollBackward } }
     val topBarBg by animateColorAsState(
         targetValue = if (isScrolled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background,
@@ -105,6 +115,12 @@ fun SantriScreen(
     val itemFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val itemPlacement = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
     val itemFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    val subtitleText = if (uiState.showArchived) {
+        "${uiState.archivedCount} santri diarsipkan"
+    } else {
+        "${uiState.totalCount} santri aktif"
+    }
 
     Column(
         modifier = modifier
@@ -132,8 +148,10 @@ fun SantriScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${uiState.totalCount} santri aktif",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = subtitleText,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -166,7 +184,7 @@ fun SantriScreen(
                     onValueChange = onQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp),
+                        .padding(bottom = if (uiState.archivedCount > 0 || uiState.showArchived) 8.dp else 12.dp),
                     placeholder = { Text("Cari nama santri...") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
@@ -179,11 +197,56 @@ fun SantriScreen(
                     shape = CircleShape,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     colors = tonalTextFieldColors(
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                 )
+            }
+
+            if (uiState.archivedCount > 0 || uiState.showArchived) {
+                item(key = "filter_archived") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                    ) {
+                        val options = listOf(
+                            false to "Aktif (${uiState.totalCount})",
+                            true to "Arsip (${uiState.archivedCount})"
+                        )
+                        options.forEachIndexed { idx, (isArchivedTab, label) ->
+                            val checked = uiState.showArchived == isArchivedTab
+                            ToggleButton(
+                                checked = checked,
+                                onCheckedChange = { if (it) onToggleShowArchived(isArchivedTab) },
+                                modifier = Modifier.weight(1f),
+                                shapes = when (idx) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                },
+                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (uiState.items.isEmpty() && !uiState.isLoading) {
@@ -198,16 +261,20 @@ fun SantriScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = if (uiState.query.isBlank()) "Belum ada santri" else "Tidak ditemukan",
+                                text = when {
+                                    uiState.query.isNotBlank() -> "Tidak ditemukan"
+                                    uiState.showArchived -> "Tidak ada santri diarsipkan"
+                                    else -> "Belum ada santri"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (uiState.query.isBlank()) {
-                                    "Ketuk ikon tambah di kanan atas untuk menambah anggota."
-                                } else {
-                                    "Coba kata kunci lain."
+                                text = when {
+                                    uiState.query.isNotBlank() -> "Coba kata kunci lain."
+                                    uiState.showArchived -> "Santri yang diarsipkan akan tampil di sini dan bisa dipulihkan."
+                                    else -> "Ketuk ikon tambah di kanan atas untuk menambah anggota."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -226,7 +293,7 @@ fun SantriScreen(
                     } ?: "Belum ada riwayat ziyadah"
 
                     SegmentedListItem(
-                        onClick = { editingSantriId = item.santri.id },
+                        onClick = { if (!uiState.showArchived) editingSantriId = item.santri.id },
                         shapes = halaqohSegmentedShapes(
                             index = index,
                             count = uiState.items.size
@@ -241,22 +308,49 @@ fun SantriScreen(
                         supportingContent = {
                             Text(
                                 text = meta,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         trailingContent = {
-                            IconButton(
-                                onClick = { archivingSantriId = item.santri.id },
-                                shapes = IconButtonDefaults.shapes()
-                            ) {
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Arsipkan atau hapus ${item.santri.name}",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            if (uiState.showArchived) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    IconButton(
+                                        onClick = { onUnarchiveSantri(item.santri) },
+                                        shapes = IconButtonDefaults.shapes()
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.RestoreFromTrash,
+                                            contentDescription = "Pulihkan ${item.santri.name}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { permDeleteSantriId = item.santri.id },
+                                        shapes = IconButtonDefaults.shapes()
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Hapus permanen ${item.santri.name}",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { archivingSantriId = item.santri.id },
+                                    shapes = IconButtonDefaults.shapes()
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Arsipkan atau hapus ${item.santri.name}",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         },
                         content = {
@@ -299,7 +393,6 @@ fun SantriScreen(
         )
     }
 
-    // Clean 2-button archive dialog; permanent delete is isolated in a separate confirmation step
     archivingSantri?.let { santri ->
         AlertDialog(
             onDismissRequest = { archivingSantriId = null },
@@ -307,16 +400,18 @@ fun SantriScreen(
             title = { Text("Arsipkan ${santri.name}?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Santri akan disembunyikan dari daftar aktif, sementara seluruh riwayat absensi & setoran tetap aman di ekspor CSV.")
+                    Text(
+                        "Santri akan disembunyikan dari daftar harian, namun seluruh riwayat absensi & setoran tetap aman dan dapat dipulihkan dari tab Arsip."
+                    )
                     TextButton(
                         onClick = {
+                            val id = santri.id
                             archivingSantriId = null
-                            permDeleteSantriId = santri.id
-                        },
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                            permDeleteSantriId = id
+                        }
                     ) {
                         Text(
-                            text = "Hapus permanen beserta riwayat…",
+                            text = "Hapus permanen beserta riwayat",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -348,7 +443,7 @@ fun SantriScreen(
             shape = MaterialTheme.shapes.extraLarge,
             title = { Text("Hapus permanen ${santri.name}?") },
             text = {
-                Text("Tindakan ini tidak dapat dibatalkan. Semua data absensi dan setoran milik ${santri.name} akan musnah selamanya.")
+                Text("Tindakan ini tidak dapat dibatalkan. Semua data absensi dan setoran milik ${santri.name} akan dihapus permanen.")
             },
             confirmButton = {
                 Button(

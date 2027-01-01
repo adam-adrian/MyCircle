@@ -33,7 +33,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DatePicker
@@ -190,20 +192,22 @@ fun PredictiveBackContainer(
 /**
  * Compact month trigger top bar:
  * - Left: "Desember 2026 ▾" opening the native M3 DatePickerDialog
- * - Right: conditional "Pekan ini" scroll-back pill + Settings button
+ * - Right: conditional "Hari ini" jump pill + Settings button
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HalaqohMonthTopBar(
     visibleMonth: YearMonth,
     visibleWeekStartIso: String,
+    selectedDateIso: String,
     onOpenDatePicker: () -> Unit,
-    onJumpCurrentWeek: () -> Unit,
+    onJumpToday: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val todayWeekStart = DateUtils.weekStartIso(DateUtils.todayIso())
-    val isCurrentWeekVisible = visibleWeekStartIso == todayWeekStart
+    val todayIso = DateUtils.todayIso()
+    val todayWeekStart = DateUtils.weekStartIso(todayIso)
+    val isTodayVisible = selectedDateIso == todayIso && visibleWeekStartIso == todayWeekStart
     val monthLabel = DateUtils.formatMonthLabel(visibleMonth)
 
     TopAppBar(
@@ -248,12 +252,12 @@ fun HalaqohMonthTopBar(
         },
         actions = {
             AnimatedVisibility(
-                visible = !isCurrentWeekVisible,
+                visible = !isTodayVisible,
                 enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
             ) {
                 FilledTonalButton(
-                    onClick = onJumpCurrentWeek,
+                    onClick = onJumpToday,
                     shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -262,12 +266,13 @@ fun HalaqohMonthTopBar(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .padding(end = 4.dp)
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 40.dp)
                 ) {
                     Text(
-                        text = "Pekan ini",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        text = "Hari ini",
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -290,7 +295,7 @@ private const val WEEK_PAGER_COUNT = 1001
 
 /**
  * Scroll-snap horizontal 7-day Monday-Sunday week strip powered by HorizontalPager.
- * Swiping left/right snaps cleanly week-by-week and updates the visible month & status glyphs.
+ * Swiping left/right snaps cleanly week-by-week and updates the visible month & status indicators.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -316,18 +321,11 @@ fun WeekStrip(
         pageCount = { WEEK_PAGER_COUNT }
     )
 
-    // Keep pager aligned whenever selectedDateIso changes via DatePicker
-    LaunchedEffect(selectedDateIso) {
+    // Keep pager aligned whenever selectedDateIso changes via DatePicker or "Hari ini"
+    LaunchedEffect(selectedDateIso, jumpCurrentWeekTick) {
         val targetPage = pageForDate(selectedDateIso)
         if (pagerState.currentPage != targetPage) {
             pagerState.animateScrollToPage(targetPage)
-        }
-    }
-
-    // Scroll back to the current week without changing selectedDateIso
-    LaunchedEffect(jumpCurrentWeekTick) {
-        if (jumpCurrentWeekTick > 0 && pagerState.currentPage != WEEK_PAGER_CENTER) {
-            pagerState.animateScrollToPage(WEEK_PAGER_CENTER)
         }
     }
 
@@ -383,17 +381,17 @@ fun WeekStrip(
                 val fg by animateColorAsState(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.onPrimary
-                        isHoliday -> MaterialTheme.colorScheme.outline
+                        isHoliday -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                     animationSpec = effectsColor,
                     label = "dayFg"
                 )
-                val glyphColor = when {
+                val indicatorColor = when {
                     isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f)
                     status == DayStatusGlyph.FILLED -> MaterialTheme.colorScheme.primary
                     status == DayStatusGlyph.HALF_HOLIDAY -> MaterialTheme.colorScheme.onTertiaryContainer
-                    else -> MaterialTheme.colorScheme.outline
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 }
 
                 val dayName = DateUtils.shortDayName(dayIso)
@@ -439,8 +437,9 @@ fun WeekStrip(
                             fontSize = 10.sp,
                             lineHeight = 12.sp
                         ),
-                        color = fg.copy(alpha = if (isSelected) 0.85f else 0.78f),
-                        maxLines = 1
+                        color = fg.copy(alpha = if (isSelected) 0.88f else 0.84f),
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -451,19 +450,39 @@ fun WeekStrip(
                             fontFeatureSettings = "tnum"
                         ),
                         color = fg,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = status.symbol,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 10.sp
-                        ),
-                        color = glyphColor,
-                        maxLines = 1
-                    )
+                    Box(
+                        modifier = Modifier.height(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (status) {
+                            DayStatusGlyph.FILLED -> Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(indicatorColor, CircleShape)
+                            )
+                            DayStatusGlyph.HALF_HOLIDAY -> Icon(
+                                imageVector = Icons.Rounded.Timelapse,
+                                contentDescription = null,
+                                tint = indicatorColor,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            DayStatusGlyph.FULL_HOLIDAY -> Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = null,
+                                tint = indicatorColor,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            DayStatusGlyph.EMPTY -> Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .border(1.dp, indicatorColor, CircleShape)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -596,8 +615,8 @@ fun AttendanceCompactButtons(
     val entries = AttendanceStatus.entries
 
     Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         entries.forEachIndexed { index, status ->
@@ -646,18 +665,19 @@ fun AttendanceCompactButtons(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .widthIn(min = 42.dp)
+                    .widthIn(min = 44.dp)
                     .heightIn(min = 48.dp)
                     .clip(shape)
                     .background(bg)
                     .toggleable(
                         value = isSelected,
-                        role = Role.Checkbox,
+                        role = Role.RadioButton,
                         onValueChange = { onToggleStatus(status) }
                     )
                     .clearAndSetSemantics {
-                        role = Role.Checkbox
-                        stateDescription = if (isSelected) "Dipilih" else "Tidak dipilih"
+                        role = Role.RadioButton
+                        selected = isSelected
+                        stateDescription = if (isSelected) "Dipilih, ketuk ulang untuk kosongkan" else "Tidak dipilih"
                         contentDescription = "$santriName: ${status.label}"
                     }
                     .padding(horizontal = 8.dp)
@@ -668,7 +688,8 @@ fun AttendanceCompactButtons(
                         fontWeight = FontWeight.Bold
                     ),
                     color = fg,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

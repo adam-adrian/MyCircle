@@ -1,3 +1,5 @@
 <resources>
-    <style name="Theme.HalaqohKu" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.HalaqohKu" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#EAE7DF</item>
+    </style>
 </resources>

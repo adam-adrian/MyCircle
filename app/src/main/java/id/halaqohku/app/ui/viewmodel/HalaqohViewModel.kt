@@ -481,7 +481,7 @@ class HalaqohViewModel(
                 repository.setSessionHoliday(dateIso, session, isHoliday)
             }.onSuccess {
                 val msg = if (isHoliday) {
-                    "$sessionName ditandai libur (½)"
+                    "$sessionName ditandai libur"
                 } else {
                     "$sessionName diaktifkan kembali"
                 }
@@ -496,7 +496,7 @@ class HalaqohViewModel(
                 repository.setFullDayHoliday(dateIso, isHoliday)
             }.onSuccess {
                 val msg = if (isHoliday) {
-                    "Halaqoh diliburkan seharian (–)"
+                    "Halaqoh diliburkan seharian"
                 } else {
                     "Halaqoh diaktifkan kembali"
                 }
@@ -852,7 +852,7 @@ class HalaqohViewModel(
     fun toggleMurojaahPreset(reps: Int) {
         updateEditor { current ->
             if (current.mPages > 0 && current.mReps == reps) {
-                current.copy(mPages = 0, mReps = 0, isDirty = true, validationError = null)
+                current.copy(mReps = 0, isDirty = true, validationError = null)
             } else {
                 val pages = if (current.mPages == 0) 1 else current.mPages
                 current.copy(mPages = pages, mReps = reps, isDirty = true, validationError = null)

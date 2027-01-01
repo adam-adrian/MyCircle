@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -178,21 +179,29 @@ fun MainScaffold(
     }
 
     var snackbarJob by remember { mutableStateOf<Job?>(null) }
+    var isUndoSnackbarActive by remember { mutableStateOf(false) }
     fun showSnackbarNonBlocking(
         message: String,
         actionLabel: String? = null,
         duration: SnackbarDuration = SnackbarDuration.Short,
         onAction: (() -> Unit)? = null
     ) {
+        val isUndoMessage = actionLabel != null
+        if (isUndoSnackbarActive && !isUndoMessage) return
         snackbarJob?.cancel()
         snackbarJob = scope.launch {
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = actionLabel,
-                duration = duration
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                onAction?.invoke()
+            isUndoSnackbarActive = isUndoMessage
+            try {
+                val result = snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = actionLabel,
+                    duration = duration
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    onAction?.invoke()
+                }
+            } finally {
+                if (isUndoMessage) isUndoSnackbarActive = false
             }
         }
     }
@@ -277,10 +286,11 @@ fun MainScaffold(
                             HalaqohMonthTopBar(
                                 visibleMonth = halaqohState.calendarWindow.month,
                                 visibleWeekStartIso = halaqohState.visibleWeekStartIso,
+                                selectedDateIso = halaqohState.selectedDateIso,
                                 onOpenDatePicker = {
                                     showDatePicker = true
                                 },
-                                onJumpCurrentWeek = halaqohVm::jumpToCurrentWeek,
+                                onJumpToday = halaqohVm::selectToday,
                                 onOpenSettings = { subScreen = SubScreen.SETTINGS }
                             )
                             WeekStrip(
@@ -414,7 +424,7 @@ fun MainScaffold(
                                         uiState = halaqohState,
                                         onOpenSantriDaily = { santriId -> halaqohVm.openDailyEditor(santriId) },
                                         onUnsetFullHoliday = { halaqohVm.setFullDayHoliday(isHoliday = false) },
-                                        onOpenSettings = { subScreen = SubScreen.SETTINGS },
+                                        onAddSantri = { showAddSantriDialog = true },
                                         listState = setoranListState
                                     )
 
@@ -426,7 +436,7 @@ fun MainScaffold(
                                         onMarkSessionHoliday = halaqohVm::setSessionHoliday,
                                         onSetFullDayHoliday = { isHoliday -> halaqohVm.setFullDayHoliday(isHoliday = isHoliday) },
                                         onClearSessionAttendance = halaqohVm::clearCurrentSessionAttendance,
-                                        onOpenSettings = { subScreen = SubScreen.SETTINGS },
+                                        onAddSantri = { showAddSantriDialog = true },
                                         listState = absenListState
                                     )
                                 }
@@ -437,7 +447,7 @@ fun MainScaffold(
                             TemplatePlaceholderPage(
                                 icon = Icons.Outlined.Assessment,
                                 title = "Statistik Halaqoh",
-                                description = "Template sementara. Ringkasan progres ziyadah, murojaah, dan kehadiran akan hadir di sini."
+                                description = "Ringkasan progres ziyadah, murojaah, dan kehadiran akan hadir di sini."
                             )
                         }
 
@@ -445,7 +455,7 @@ fun MainScaffold(
                             TemplatePlaceholderPage(
                                 icon = Icons.Outlined.Group,
                                 title = "Daftar Santri",
-                                description = "Template sementara. Daftar santri, filter perhatian, dan profil detail akan hadir di sini.",
+                                description = "Daftar santri, filter perhatian, dan profil detail akan hadir di sini.",
                                 actionLabel = "Kelola Anggota",
                                 onAction = {
                                     manageSantriFromSettings = false
@@ -520,9 +530,11 @@ fun MainScaffold(
                         onOpenAddDialog = { showAddSantriDialog = true },
                         onDismissAddDialog = { showAddSantriDialog = false },
                         onQueryChange = santriVm::updateQuery,
+                        onToggleShowArchived = santriVm::setShowArchived,
                         onAddSantri = { name -> santriVm.addSantri(name, "") },
                         onUpdateSantri = { santri, name -> santriVm.updateSantri(santri, name, santri.groupNote) },
                         onArchiveSantri = santriVm::archiveSantri,
+                        onUnarchiveSantri = santriVm::unarchiveSantri,
                         onDeleteSantriPermanently = santriVm::deleteSantriPermanently
                     )
                 }
@@ -567,7 +579,8 @@ fun MainScaffold(
         }
 
         val snackbarBottomPadding = when {
-            isEditorOpen || subScreen != SubScreen.NONE -> 12.dp
+            isEditorOpen -> 80.dp
+            subScreen != SubScreen.NONE -> 12.dp
             showSetoranFab -> 148.dp
             else -> 88.dp
         }
@@ -575,6 +588,11 @@ fun MainScaffold(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .then(
+                    if (isEditorOpen || subScreen == SubScreen.MANAGE_SANTRI) {
+                        Modifier.imePadding()
+                    } else Modifier
+                )
                 .navigationBarsPadding()
                 .padding(bottom = snackbarBottomPadding)
         )

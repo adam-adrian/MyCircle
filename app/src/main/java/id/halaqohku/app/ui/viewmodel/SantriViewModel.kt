@@ -20,24 +20,30 @@ data class SantriSummaryItem(
 
 data class SantriUiState(
     val query: String = "",
+    val showArchived: Boolean = false,
     val items: List<SantriSummaryItem> = emptyList(),
     val totalCount: Int = 0,
+    val archivedCount: Int = 0,
     val isLoading: Boolean = true
 )
 
 class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
+    private val showArchived = MutableStateFlow(false)
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
     val uiState: StateFlow<SantriUiState> = combine(
         searchQuery,
+        showArchived,
         repository.observeSantri(),
+        repository.observeArchivedSantri(),
         repository.observeLatestZiyadah()
-    ) { query, santriList, latestList ->
+    ) { query, archivedOnly, activeList, archivedList, latestList ->
         val latestMap = latestList.associate { it.santriId to it.zEnd }
-        val filtered = santriList
+        val sourceList = if (archivedOnly) archivedList else activeList
+        val filtered = sourceList
             .filter {
                 query.isBlank() ||
                     it.name.contains(query, ignoreCase = true) ||
@@ -47,8 +53,10 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
 
         SantriUiState(
             query = query,
+            showArchived = archivedOnly,
             items = filtered,
-            totalCount = santriList.size,
+            totalCount = activeList.size,
+            archivedCount = archivedList.size,
             isLoading = false
         )
     }.stateIn(
@@ -61,12 +69,24 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
         searchQuery.value = query
     }
 
+    fun setShowArchived(archived: Boolean) {
+        showArchived.value = archived
+    }
+
     fun addSantri(name: String, groupNote: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
+        val duplicate = uiState.value.items.any {
+            it.santri.name.equals(trimmed, ignoreCase = true)
+        }
         viewModelScope.launch {
             repository.addSantri(trimmed, groupNote)
-            _messages.send("$trimmed ditambahkan")
+            val msg = if (duplicate) {
+                "$trimmed ditambahkan (nama serupa sudah ada)"
+            } else {
+                "$trimmed ditambahkan"
+            }
+            _messages.send(msg)
         }
     }
 
@@ -82,14 +102,21 @@ class SantriViewModel(private val repository: HalaqohRepository) : ViewModel() {
     fun archiveSantri(santri: SantriEntity) {
         viewModelScope.launch {
             repository.archiveSantri(santri)
-            _messages.send("${santri.name} diarsipkan (riwayat tetap aman)")
+            _messages.send("${santri.name} diarsipkan")
+        }
+    }
+
+    fun unarchiveSantri(santri: SantriEntity) {
+        viewModelScope.launch {
+            repository.unarchiveSantri(santri)
+            _messages.send("${santri.name} dipulihkan")
         }
     }
 
     fun deleteSantriPermanently(santri: SantriEntity) {
         viewModelScope.launch {
             repository.deleteSantriPermanently(santri)
-            _messages.send("${santri.name} & riwayatnya dihapus permanen")
+            _messages.send("${santri.name} dihapus permanen")
         }
     }
 }

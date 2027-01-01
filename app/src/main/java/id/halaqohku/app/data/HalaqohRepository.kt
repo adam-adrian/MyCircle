@@ -35,6 +35,8 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
 
     fun observeSantri(): Flow<List<SantriEntity>> = dao.observeActiveSantri()
 
+    fun observeArchivedSantri(): Flow<List<SantriEntity>> = dao.observeArchivedSantri()
+
     fun observeAllSantriSummary(): Flow<List<SantriIdName>> = dao.observeAllSantriSummary()
 
     fun observeAttendanceForDate(dateIso: String): Flow<List<AttendanceEntity>> =
@@ -80,6 +82,10 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
      */
     suspend fun archiveSantri(santri: SantriEntity) {
         dao.archiveSantri(santri.id)
+    }
+
+    suspend fun unarchiveSantri(santri: SantriEntity) {
+        dao.unarchiveSantri(santri.id)
     }
 
     suspend fun deleteSantriPermanently(santri: SantriEntity) {

@@ -197,11 +197,11 @@ fun SettingsScreen(
                 )
             }
 
-            // Section 3: Ekspor CSV (unified segmented group)
+            // Section 3: Ekspor CSV (period-scoped actions only)
             item(key = "section_export") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Ekspor & Laporan",
+                        text = "Ekspor CSV",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(start = 8.dp)
@@ -227,60 +227,60 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = "$activePeriodDesc · ${exportState.absensiCount} absensi · ${exportState.setoranCount} setoran",
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Cohesive 3-row segmented export group
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                         CsvSegmentedRow(
                             index = 0,
-                            count = 3,
+                            count = 2,
                             icon = Icons.Rounded.TableChart,
                             title = "CSV Absensi",
-                            subtitle = exportState.fileName(ExportKind.ABSENSI, activeDateIso),
+                            subtitle = if (exportState.absensiCount > 0) {
+                                exportState.fileName(ExportKind.ABSENSI, activeDateIso)
+                            } else {
+                                "Tidak ada data pada periode ini"
+                            },
+                            enabled = exportState.absensiCount > 0,
                             onSave = { onSaveCsv(ExportKind.ABSENSI) },
                             onShare = { onShareCsv(ExportKind.ABSENSI) }
                         )
                         CsvSegmentedRow(
                             index = 1,
-                            count = 3,
+                            count = 2,
                             icon = Icons.Rounded.Description,
                             title = "CSV Setoran",
-                            subtitle = exportState.fileName(ExportKind.SETORAN, activeDateIso),
+                            subtitle = if (exportState.setoranCount > 0) {
+                                exportState.fileName(ExportKind.SETORAN, activeDateIso)
+                            } else {
+                                "Tidak ada data pada periode ini"
+                            },
+                            enabled = exportState.setoranCount > 0,
                             onSave = { onSaveCsv(ExportKind.SETORAN) },
                             onShare = { onShareCsv(ExportKind.SETORAN) }
                         )
-                        SegmentedListItem(
-                            onClick = onCopyWaLog,
-                            shapes = halaqohSegmentedShapes(index = 2, count = 3),
-                            colors = ListItemDefaults.segmentedColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            ),
-                            leadingContent = {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            },
-                            supportingContent = {
-                                Text(
-                                    text = "Format {notasi} {nama} · ${DateUtils.formatShortDate(activeDateIso)}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            },
-                            content = {
-                                Text(
-                                    text = "Salin Log WA Ziyadah",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            }
-                        )
                     }
                 }
+            }
+
+            // Separate section: daily WA summary (scoped strictly to active date, not export period)
+            item(key = "section_wa") {
+                SegmentedSettingsSection(
+                    title = "Rekap Harian",
+                    items = listOf(
+                        SettingsItemSpec(
+                            icon = Icons.Rounded.ContentCopy,
+                            title = "Salin Rekap WA Ziyadah",
+                            subtitle = "Contoh: 12+1 Ahmad · ${DateUtils.formatShortDate(activeDateIso)}",
+                            onClick = onCopyWaLog
+                        )
+                    )
+                )
             }
 
             // Section 4: Tampilan
@@ -299,7 +299,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "Mode Warna · Deep Forest Green",
+                                text = "Mode Warna",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -337,7 +337,7 @@ fun SettingsScreen(
                         SettingsItemSpec(
                             icon = Icons.Rounded.Info,
                             title = "HalaqohKu",
-                            subtitle = "Versi ${BuildConfig.VERSION_NAME} · Input Workflow Edition",
+                            subtitle = "Versi ${BuildConfig.VERSION_NAME}",
                             onClick = null
                         )
                     )
@@ -398,10 +398,16 @@ private fun CsvSegmentedRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    enabled: Boolean = true,
     onSave: () -> Unit,
     onShare: () -> Unit
 ) {
     val shapes = halaqohSegmentedShapes(index = index, count = count)
+    val actionTint = if (enabled) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shapes.shape,
@@ -413,14 +419,22 @@ private fun CsvSegmentedRow(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = if (enabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    }
                 )
             },
             headlineContent = {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             },
             supportingContent = {
@@ -434,25 +448,27 @@ private fun CsvSegmentedRow(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     IconButton(
                         onClick = onSave,
+                        enabled = enabled,
                         shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Download,
                             contentDescription = "Simpan $title",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = actionTint,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     IconButton(
                         onClick = onShare,
+                        enabled = enabled,
                         shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
                             contentDescription = "Bagikan $title",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = actionTint,
                             modifier = Modifier.size(20.dp)
                         )
                     }
