@@ -357,8 +357,8 @@ fun WeekStrip(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .padding(bottom = 8.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        pageSpacing = 12.dp
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        pageSpacing = 16.dp
     ) { page ->
         val weekOffset = (page - WEEK_PAGER_CENTER).toLong()
         val weekMonday = DateUtils.shiftWeeks(baseMondayIso, weekOffset)

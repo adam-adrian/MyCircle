@@ -227,11 +227,7 @@ fun SetoranEditorScreen(
 
     val notePlaceholder = when {
         editingSession != null -> "Catatan sesi ${editingSession.zNotation}"
-        editorState.isZiyadahDraft && editorState.ziyadahSessions.isEmpty() && editorState.zStartText.isNotBlank() ->
-            "Catatan harian (atau '+ Sesi' utk Hal. ${editorState.zStartText})"
-        editorState.isZiyadahDraft && editorState.zStartText.isNotBlank() ->
-            "Catatan sesi Hal. ${editorState.zStartText} (draf)"
-        else -> "Catatan sesi"
+        else -> "Catatan sesi (opsional)"
     }
 
     val isImeVisible = WindowInsets.isImeVisible
@@ -598,7 +594,7 @@ fun SetoranEditorScreen(
                                     onCheckedChange = { onApplyZiyadahQuickDelta(delta) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 44.dp),
+                                        .height(48.dp),
                                     shapes = shapes,
                                     colors = ToggleButtonDefaults.toggleButtonColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -707,8 +703,8 @@ fun SetoranEditorScreen(
                                         colors = ButtonDefaults.textButtonColors(
                                             contentColor = MaterialTheme.colorScheme.error
                                         ),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier.heightIn(min = 40.dp)
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Text(
                                             text = "Hapus",
@@ -724,8 +720,8 @@ fun SetoranEditorScreen(
                                         colors = ButtonDefaults.textButtonColors(
                                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier.heightIn(min = 40.dp)
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Text(
                                             text = "Kosongkan",
@@ -745,8 +741,8 @@ fun SetoranEditorScreen(
                                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    modifier = Modifier.heightIn(min = 40.dp)
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text(
                                         text = if (isEditingChip) "Perbarui" else "+ Sesi",
@@ -812,7 +808,7 @@ fun SetoranEditorScreen(
                         .then(if (!isImeVisible) Modifier.navigationBarsPadding() else Modifier)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (editorState.hadExisting) {
                         IconButton(
@@ -822,7 +818,7 @@ fun SetoranEditorScreen(
                             colors = IconButtonDefaults.iconButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error
                             ),
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
@@ -830,63 +826,61 @@ fun SetoranEditorScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(4.dp))
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    FilledTonalButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            onSaveAndNext()
+                        },
+                        enabled = editorState.canSave,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .heightIn(min = 48.dp)
                     ) {
-                        FilledTonalButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                onSaveAndNext()
-                            },
-                            enabled = editorState.canSave,
-                            shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
+                        Text(
+                            text = "Simpan & lanjut",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            focusManager.clearFocus()
+                            onSave()
+                        },
+                        enabled = editorState.canSave,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        if (editorState.isSaving) {
+                            CircularWavyProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
                             Text(
-                                text = "Simpan & lanjut",
+                                text = "Simpan",
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                             )
-                        }
-
-                        Button(
-                            onClick = {
-                                focusManager.clearFocus()
-                                onSave()
-                            },
-                            enabled = editorState.canSave,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            if (editorState.isSaving) {
-                                CircularWavyProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Text(
-                                    text = "Simpan",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                            }
                         }
                     }
                 }
@@ -1128,8 +1122,8 @@ private fun FlatEditableStepper(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .padding(horizontal = 4.dp),
+                    .heightIn(min = 54.dp)
+                    .padding(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilledTonalIconButton(
@@ -1137,7 +1131,7 @@ private fun FlatEditableStepper(
                     enabled = canDecrement,
                     shapes = btnShapes,
                     colors = btnColors,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
@@ -1146,60 +1140,63 @@ private fun FlatEditableStepper(
                     )
                 }
 
-                Box(
-                    contentAlignment = Alignment.Center,
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                        textAlign = TextAlign.Center,
+                        color = textColor
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = imeAction
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { onImeAction() },
+                        onDone = { onImeAction() }
+                    ),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = "—",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 44.dp)
-                ) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = "—",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
+                        .then(
+                            if (fieldFocusRequester != null) {
+                                Modifier.focusRequester(fieldFocusRequester)
+                            } else Modifier
                         )
-                    }
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                            textAlign = TextAlign.Center,
-                            color = textColor
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = imeAction
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { onImeAction() },
-                            onDone = { onImeAction() }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (fieldFocusRequester != null) {
-                                    Modifier.focusRequester(fieldFocusRequester)
-                                } else Modifier
-                            )
-                            .semantics { contentDescription = label }
-                    )
-                }
+                        .semantics { contentDescription = label }
+                )
 
                 FilledTonalIconButton(
                     onClick = onIncrement,
                     enabled = canIncrement,
                     shapes = btnShapes,
                     colors = btnColors,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -1253,8 +1250,8 @@ private fun FlatCounterStepper(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .padding(horizontal = 4.dp),
+                    .heightIn(min = 54.dp)
+                    .padding(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilledTonalIconButton(
@@ -1262,7 +1259,7 @@ private fun FlatCounterStepper(
                     enabled = canDecrement,
                     shapes = btnShapes,
                     colors = btnColors,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
@@ -1279,7 +1276,11 @@ private fun FlatCounterStepper(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (displayValue == "—") {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f)
                 )
@@ -1289,7 +1290,7 @@ private fun FlatCounterStepper(
                     enabled = canIncrement,
                     shapes = btnShapes,
                     colors = btnColors,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -1335,7 +1336,7 @@ private fun MurojaahSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Murojaah",
                     style = MaterialTheme.typography.titleMedium.copy(
@@ -1343,19 +1344,18 @@ private fun MurojaahSheetContent(
                     )
                 )
                 Text(
-                    text = if (hasMurojaah) "${mPages * mReps} hal" else " ",
+                    text = if (hasMurojaah) "${mPages * mReps} hal total" else "Belum diisi",
                     maxLines = 1,
                     softWrap = false,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (hasMurojaah) FontWeight.SemiBold else FontWeight.Normal,
                         fontFeatureSettings = "tnum"
                     ),
                     color = if (hasMurojaah) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0f)
-                    },
-                    modifier = Modifier.heightIn(min = 16.dp)
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
             TextButton(
@@ -1363,7 +1363,8 @@ private fun MurojaahSheetContent(
                 enabled = mPages > 0 || mReps > 0,
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                ),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text("Bersihkan")
             }
@@ -1388,7 +1389,7 @@ private fun MurojaahSheetContent(
             )
             FlatCounterStepper(
                 label = "Ulang",
-                displayValue = "${mReps}x",
+                displayValue = if (mReps > 0) "${mReps}x" else "—",
                 canDecrement = mReps > 0,
                 canIncrement = mReps < 50,
                 onDecrement = { onStepReps(-1) },
@@ -1423,7 +1424,7 @@ private fun MurojaahSheetContent(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp),
+                            .height(48.dp),
                         shapes = shapes,
                         colors = ToggleButtonDefaults.toggleButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1473,7 +1474,7 @@ private fun MurojaahSheetContent(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp),
+                                .height(48.dp),
                             shapes = shapes,
                             colors = ToggleButtonDefaults.toggleButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1526,6 +1527,7 @@ private fun WiridSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
             .padding(bottom = 20.dp),
@@ -1544,20 +1546,19 @@ private fun WiridSheetContent(
                     )
                 )
                 Text(
-                    text = if (hasWirid) summary else " ",
+                    text = if (hasWirid) summary else "Belum ada juz dipilih",
                     maxLines = 1,
                     softWrap = false,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (hasWirid) FontWeight.SemiBold else FontWeight.Normal,
                         fontFeatureSettings = "tnum"
                     ),
                     color = if (hasWirid) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0f)
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.heightIn(min = 16.dp)
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             TextButton(
@@ -1565,17 +1566,18 @@ private fun WiridSheetContent(
                 enabled = hasWirid,
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                ),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text("Bersihkan")
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             (QuranPages.MIN_JUZ..QuranPages.MAX_JUZ).chunked(5).forEach { rowJuz ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     rowJuz.forEach { juz ->
                         val checked = juz in selectedJuz
@@ -1584,7 +1586,7 @@ private fun WiridSheetContent(
                             onCheckedChange = { onToggleJuz(juz) },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .height(48.dp)
                                 .semantics { contentDescription = "Juz $juz" },
                             shapes = ToggleButtonDefaults.shapes(
                                 shape = RoundedCornerShape(10.dp),
