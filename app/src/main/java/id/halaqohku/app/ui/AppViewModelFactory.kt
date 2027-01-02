@@ -26,7 +26,7 @@ class AppViewModelFactory(
             modelClass.isAssignableFrom(ExportViewModel::class.java) ->
                 ExportViewModel(repository, preferences, savedStateHandle) as T
             modelClass.isAssignableFrom(StatistikViewModel::class.java) ->
-                StatistikViewModel(repository) as T
+                StatistikViewModel(repository, savedStateHandle) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

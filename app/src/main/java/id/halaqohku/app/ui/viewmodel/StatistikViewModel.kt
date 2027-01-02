@@ -1,5 +1,6 @@
 package id.halaqohku.app.ui.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.halaqohku.app.data.HalaqohRepository
@@ -16,6 +17,7 @@ import java.time.YearMonth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +69,7 @@ data class StatDateRange(
 
 data class StatChartPoint(
     val label: String,
+    val calloutLabel: String = label,
     val ziyadah: Int,
     val murojaah: Int,
     val wirid: Int,
@@ -120,6 +123,7 @@ data class StatistikUiState(
     val totalIzin: Int = 0,
     val totalAlpha: Int = 0,
     val chartPoints: List<StatChartPoint> = emptyList(),
+    val selectedBarIndex: Int = 0,
     val bucketCaption: String = "",
     val attentionList: List<SantriStatItem> = emptyList(),
     val santriStats: List<SantriStatItem> = emptyList(),
@@ -163,20 +167,58 @@ private fun defaultRange(preset: StatRangePreset, todayIso: String): StatDateRan
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel() {
+class StatistikViewModel(
+    private val repository: HalaqohRepository,
+    private val savedStateHandle: SavedStateHandle
+) : ViewModel() {
+
+    private companion object {
+        const val KEY_PRESET = "stat_preset"
+        const val KEY_START_ISO = "stat_start_iso"
+        const val KEY_END_ISO = "stat_end_iso"
+        const val KEY_CHART_METRIC = "stat_chart_metric"
+        const val KEY_SORT_BY = "stat_sort_by"
+        const val KEY_SELECTED_BAR = "stat_selected_bar"
+        const val PRESET_CUSTOM = "CUSTOM"
+    }
 
     private val todayFlow = MutableStateFlow(DateUtils.todayIso())
-    private val selectedRange = MutableStateFlow(defaultRange(StatRangePreset.LAST_7_DAYS, todayFlow.value))
-    private val chartMetric = MutableStateFlow(StatChartMetric.ZIYADAH)
-    private val sortBy = MutableStateFlow(StatSantriSort.ZIYADAH)
+    private val selectedRange = MutableStateFlow(restoreInitialRange(todayFlow.value))
+    private val chartMetric = MutableStateFlow(
+        savedStateHandle.get<String>(KEY_CHART_METRIC)
+            ?.let { runCatching { StatChartMetric.valueOf(it) }.getOrNull() }
+            ?: StatChartMetric.ZIYADAH
+    )
+    private val sortBy = MutableStateFlow(
+        savedStateHandle.get<String>(KEY_SORT_BY)
+            ?.let { runCatching { StatSantriSort.valueOf(it) }.getOrNull() }
+            ?: StatSantriSort.ZIYADAH
+    )
+    private val selectedBarIndex = MutableStateFlow(
+        savedStateHandle.get<Int>(KEY_SELECTED_BAR) ?: -1
+    )
 
     private val _events = Channel<StatistikUiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    private fun restoreInitialRange(todayIso: String): StatDateRange {
+        val presetRaw = savedStateHandle.get<String>(KEY_PRESET)
+        if (presetRaw == PRESET_CUSTOM) {
+            val start = savedStateHandle.get<String>(KEY_START_ISO)
+            val end = savedStateHandle.get<String>(KEY_END_ISO)
+            if (!start.isNullOrBlank() && !end.isNullOrBlank()) {
+                return StatDateRange(startIso = start, endIso = end, preset = null)
+            }
+        }
+        val preset = presetRaw?.let { runCatching { StatRangePreset.valueOf(it) }.getOrNull() }
+            ?: StatRangePreset.LAST_7_DAYS
+        return defaultRange(preset, todayIso)
+    }
+
     private val rangeDataFlow = selectedRange.flatMapLatest { range ->
-        val prevFlow = previousPeriodRange(range)?.let { (pStart, pEnd) ->
+        val prevFlow: Flow<Int?> = previousPeriodRange(range)?.let { (pStart, pEnd) ->
             repository.observeActiveZiyadahPagesInRange(pStart, pEnd)
-        } ?: flowOf(-1)
+        } ?: flowOf(null)
 
         combine(
             repository.observeActiveSetoranInRange(range.startIso, range.endIso),
@@ -187,7 +229,7 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
                 range = range,
                 setoranList = setoranList,
                 attendanceList = attList,
-                prevPeriodZiyadah = prevZiyadah.takeIf { it >= 0 }
+                prevPeriodZiyadah = prevZiyadah
             )
         }
     }
@@ -196,22 +238,31 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
         repository.observeLastSetoranDatePerSantri(today)
     }
 
+    private val uiMetaFlow = combine(
+        chartMetric,
+        sortBy,
+        todayFlow,
+        selectedBarIndex
+    ) { metric, sort, today, barIdx ->
+        UiMeta(metric = metric, sort = sort, todayIso = today, selectedBarIdx = barIdx)
+    }
+
     val uiState: StateFlow<StatistikUiState> = combine(
         repository.observeSantri(),
         repository.observeLatestZiyadah(),
         lastSetoranDateFlow,
         rangeDataFlow,
-        combine(chartMetric, sortBy, todayFlow) { metric, sort, today -> Triple(metric, sort, today) }
+        uiMetaFlow
     ) { activeSantri, latestZiyadah, lastDates, rangeData, meta ->
-        val (metric, sort, todayIso) = meta
         buildUiState(
             activeSantri = activeSantri,
             latestZiyadah = latestZiyadah,
             lastDates = lastDates,
             rangeData = rangeData,
-            metric = metric,
-            sort = sort,
-            todayIso = todayIso
+            metric = meta.metric,
+            sort = meta.sort,
+            todayIso = meta.todayIso,
+            requestedBarIndex = meta.selectedBarIdx
         )
     }.stateIn(
         scope = viewModelScope,
@@ -224,25 +275,55 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
         todayFlow.value = todayIso
         val currentPreset = selectedRange.value.preset
         if (currentPreset != null && currentPreset != StatRangePreset.ALL) {
-            selectedRange.value = defaultRange(currentPreset, todayIso)
+            val nextRange = defaultRange(currentPreset, todayIso)
+            if (nextRange != selectedRange.value) {
+                selectedRange.value = nextRange
+                selectedBarIndex.value = -1
+                savedStateHandle[KEY_SELECTED_BAR] = -1
+            }
         }
     }
 
     fun selectPreset(preset: StatRangePreset) {
-        selectedRange.value = defaultRange(preset, todayFlow.value)
+        val nextRange = defaultRange(preset, todayFlow.value)
+        val rangeChanged = nextRange != selectedRange.value
+        selectedRange.value = nextRange
+        savedStateHandle[KEY_PRESET] = preset.name
+        savedStateHandle.remove<String>(KEY_START_ISO)
+        savedStateHandle.remove<String>(KEY_END_ISO)
+        if (rangeChanged) {
+            selectedBarIndex.value = -1
+            savedStateHandle[KEY_SELECTED_BAR] = -1
+        }
     }
 
     fun selectCustomRange(startIso: String, endIso: String) {
         val (s, e) = if (startIso <= endIso) startIso to endIso else endIso to startIso
-        selectedRange.value = StatDateRange(startIso = s, endIso = e, preset = null)
+        val nextRange = StatDateRange(startIso = s, endIso = e, preset = null)
+        val rangeChanged = nextRange != selectedRange.value
+        selectedRange.value = nextRange
+        savedStateHandle[KEY_PRESET] = PRESET_CUSTOM
+        savedStateHandle[KEY_START_ISO] = s
+        savedStateHandle[KEY_END_ISO] = e
+        if (rangeChanged) {
+            selectedBarIndex.value = -1
+            savedStateHandle[KEY_SELECTED_BAR] = -1
+        }
     }
 
     fun selectChartMetric(metric: StatChartMetric) {
         chartMetric.value = metric
+        savedStateHandle[KEY_CHART_METRIC] = metric.name
     }
 
     fun selectSort(sort: StatSantriSort) {
         sortBy.value = sort
+        savedStateHandle[KEY_SORT_BY] = sort.name
+    }
+
+    fun selectBar(index: Int) {
+        selectedBarIndex.value = index
+        savedStateHandle[KEY_SELECTED_BAR] = index
     }
 
     fun copyWaRecap() {
@@ -304,7 +385,8 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
         rangeData: RangeRawData,
         metric: StatChartMetric,
         sort: StatSantriSort,
-        todayIso: String
+        todayIso: String,
+        requestedBarIndex: Int
     ): StatistikUiState {
         val latestMap = latestZiyadah.associate { it.santriId to it.zEnd }
         val lastDateMap = lastDates.associate { it.santriId to it.lastDateIso }
@@ -455,6 +537,11 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
             attendanceList = rangeData.attendanceList,
             todayIso = todayIso
         )
+        val resolvedBarIndex = when {
+            chartPoints.isEmpty() -> 0
+            requestedBarIndex in chartPoints.indices -> requestedBarIndex
+            else -> chartPoints.lastIndex
+        }
 
         return StatistikUiState(
             range = rangeData.range,
@@ -473,6 +560,7 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
             totalIzin = sumI,
             totalAlpha = sumA,
             chartPoints = chartPoints,
+            selectedBarIndex = resolvedBarIndex,
             bucketCaption = bucketCaption,
             attentionList = attention,
             santriStats = sortedItems,
@@ -512,29 +600,48 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
                 } else {
                     allDays
                 }
-                val shownDays = if (filteredDays.size > 7) filteredDays.takeLast(7) else filteredDays
+                val truncated = filteredDays.size > 7
+                val shownDays = if (truncated) filteredDays.takeLast(7) else filteredDays
                 val useDayName = shownDays.size <= 7 && spanDays <= 7L
                 val points = shownDays.map { iso ->
                     val label = if (useDayName) DateUtils.shortDayName(iso) else DateUtils.dayOfMonth(iso).toString()
-                    aggregateBucket(label, setoranByDate[iso].orEmpty(), attByDate[iso].orEmpty())
+                    val callout = if (useDayName) {
+                        "${DateUtils.shortDayName(iso)}, ${DateUtils.formatShortDate(iso)}"
+                    } else {
+                        DateUtils.formatShortDate(iso)
+                    }
+                    aggregateBucket(label, callout, setoranByDate[iso].orEmpty(), attByDate[iso].orEmpty())
                 }
-                points to "Harian"
+                val caption = if (truncated) "Harian · 7 hari terakhir" else "Harian"
+                points to caption
             }
 
             spanDays <= 62L -> {
                 val points = mutableListOf<StatChartPoint>()
                 var cursor = effStart
-                var weekIdx = 1
                 while (cursor <= safeEnd) {
                     val chunkEnd = minOf(DateUtils.shiftDays(cursor, 6), safeEnd)
                     val chunkSet = setoranList.filter { it.dateIso in cursor..chunkEnd }
                     val chunkAtt = attendanceList.filter { it.dateIso in cursor..chunkEnd }
-                    points.add(aggregateBucket("M$weekIdx", chunkSet, chunkAtt))
+                    val cDate = DateUtils.parseIso(cursor)
+                    val axisLabel = "${cDate.dayOfMonth}/${cDate.monthValue}"
+                    val callout = if (cursor == chunkEnd) {
+                        DateUtils.formatShortDate(cursor)
+                    } else {
+                        val eDate = DateUtils.parseIso(chunkEnd)
+                        if (cDate.monthValue == eDate.monthValue && cDate.year == eDate.year) {
+                            "${cDate.dayOfMonth}–${eDate.dayOfMonth} ${shortMonthId(eDate.monthValue)}"
+                        } else {
+                            "${DateUtils.formatShortDate(cursor)} – ${DateUtils.formatShortDate(chunkEnd)}"
+                        }
+                    }
+                    points.add(aggregateBucket(axisLabel, callout, chunkSet, chunkAtt))
                     cursor = DateUtils.shiftDays(chunkEnd, 1)
-                    weekIdx++
                 }
-                val shown = if (points.size > 7) points.takeLast(7) else points
-                shown to "Mingguan"
+                val truncated = points.size > 7
+                val shown = if (truncated) points.takeLast(7) else points
+                val caption = if (truncated) "Mingguan · 7 pekan terakhir" else "Mingguan"
+                shown to caption
             }
 
             else -> {
@@ -546,30 +653,35 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
                     months.add(cur)
                     cur = cur.plusMonths(1)
                 }
-                val shownMonths = if (months.size > 6) months.takeLast(6) else months
+                val truncated = months.size > 6
+                val shownMonths = if (truncated) months.takeLast(6) else months
                 val points = shownMonths.map { ym ->
                     val prefix = String.format(java.util.Locale.US, "%04d-%02d", ym.year, ym.monthValue)
                     val mSet = setoranList.filter { it.dateIso.startsWith(prefix) }
                     val mAtt = attendanceList.filter { it.dateIso.startsWith(prefix) }
-                    aggregateBucket(shortMonthId(ym.monthValue), mSet, mAtt)
+                    val shortMonth = shortMonthId(ym.monthValue)
+                    aggregateBucket(shortMonth, "$shortMonth ${ym.year}", mSet, mAtt)
                 }
-                points to "Bulanan"
+                val caption = if (truncated) "Bulanan · 6 bln terakhir" else "Bulanan"
+                points to caption
             }
         }
     }
 
     private fun aggregateBucket(
         label: String,
+        calloutLabel: String,
         setoran: List<SetoranEntryEntity>,
         attendance: List<AttendanceEntity>
     ): StatChartPoint {
-        val z = setoran.sumOf { it.zCount }
+        val z = setoran.sumOf { if (it.zStart != null && it.zEnd != null && it.zCount > 0) it.zCount else 0 }
         val m = setoran.sumOf { it.murojaahTotalPages }
         val w = setoran.sumOf { QuranPages.parseWiridJuz(it.wiridJuz).size }
         val h = attendance.count { it.status == AttendanceStatus.H }
         val attPct = if (attendance.isNotEmpty()) ((h * 100f) / attendance.size).roundToInt() else 0
         return StatChartPoint(
             label = label,
+            calloutLabel = calloutLabel,
             ziyadah = z,
             murojaah = m,
             wirid = w,
@@ -592,6 +704,13 @@ class StatistikViewModel(private val repository: HalaqohRepository) : ViewModel(
         12 -> "Des"
         else -> ""
     }
+
+    private data class UiMeta(
+        val metric: StatChartMetric,
+        val sort: StatSantriSort,
+        val todayIso: String,
+        val selectedBarIdx: Int
+    )
 
     private data class RangeRawData(
         val range: StatDateRange,

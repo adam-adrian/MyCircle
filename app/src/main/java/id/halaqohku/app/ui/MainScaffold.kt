@@ -184,6 +184,7 @@ fun MainScaffold(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { InputTab.entries.size })
     val setoranListState = rememberLazyListState()
     val absenListState = rememberLazyListState()
+    val statistikListState = rememberLazyListState()
 
     var currentDest by rememberSaveable { mutableStateOf(MainDestination.HARIAN) }
     var subScreen by rememberSaveable { mutableStateOf(SubScreen.NONE) }
@@ -511,7 +512,9 @@ fun MainScaffold(
                                 onSelectPreset = statistikVm::selectPreset,
                                 onSelectCustomRange = statistikVm::selectCustomRange,
                                 onSelectChartMetric = statistikVm::selectChartMetric,
-                                onSelectSort = statistikVm::selectSort
+                                onSelectBar = statistikVm::selectBar,
+                                onSelectSort = statistikVm::selectSort,
+                                listState = statistikListState
                             )
                         }
 

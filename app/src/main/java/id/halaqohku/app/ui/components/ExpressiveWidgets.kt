@@ -839,11 +839,12 @@ fun AttendanceCompactButtons(
 @Composable
 fun <T> SegmentedConnectedButtonGroup(
     options: List<T>,
-    selectedOption: T,
+    selectedOption: T?,
     labelOf: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val compact = options.size >= 4
     Row(
         modifier = modifier.selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
@@ -874,12 +875,18 @@ fun <T> SegmentedConnectedButtonGroup(
                     checkedContainerColor = MaterialTheme.colorScheme.primary,
                     checkedContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(
+                    horizontal = if (compact) 4.dp else 8.dp,
+                    vertical = 6.dp
+                )
             ) {
                 Text(
                     text = labelOf(option),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge).copy(
+                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
+                    ),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }

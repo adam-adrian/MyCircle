@@ -263,6 +263,9 @@ interface HalaqohDao {
         FROM setoran_entries se
         INNER JOIN santri s ON s.id = se.santriId
         WHERE s.isActive = 1
+          AND se.zStart IS NOT NULL
+          AND se.zEnd IS NOT NULL
+          AND se.zCount > 0
           AND se.dateIso >= :startIso
           AND se.dateIso <= :endIso
         """

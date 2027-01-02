@@ -659,42 +659,42 @@ fun SetoranEditorScreen(
                             }
                         }
 
-                        // Quiet footer row: draftHint/conversion + clear/commit
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val footerText = when {
-                                zParsed is QuranPages.ZiyadahParseResult.Empty -> ""
-                                zParsed is QuranPages.ZiyadahParseResult.Error -> zParsed.message
-                                editorState.isZiyadahDraft && editorState.draftHint.isNotBlank() && zParsed is QuranPages.ZiyadahParseResult.Valid ->
-                                    "${zParsed.range.formatConversion()} · Draf"
-                                zParsed is QuranPages.ZiyadahParseResult.Valid -> zParsed.range.formatConversion()
-                                else -> ""
-                            }
-                            val footerColor = when {
-                                zParsed is QuranPages.ZiyadahParseResult.Error -> MaterialTheme.colorScheme.error
-                                !editorState.isZiyadahDraft && zParsed is QuranPages.ZiyadahParseResult.Valid ->
-                                    MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Text(
-                                text = footerText,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = footerColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                        // Quiet footer: conversion/draft hint stacked cleanly above right-aligned actions
+                        val footerText = when {
+                            zParsed is QuranPages.ZiyadahParseResult.Empty -> ""
+                            zParsed is QuranPages.ZiyadahParseResult.Error -> zParsed.message
+                            editorState.isZiyadahDraft && editorState.draftHint.isNotBlank() && zParsed is QuranPages.ZiyadahParseResult.Valid ->
+                                "${zParsed.range.formatConversion()} · Draf"
+                            zParsed is QuranPages.ZiyadahParseResult.Valid -> zParsed.range.formatConversion()
+                            else -> ""
+                        }
+                        val footerColor = when {
+                            zParsed is QuranPages.ZiyadahParseResult.Error -> MaterialTheme.colorScheme.error
+                            !editorState.isZiyadahDraft && zParsed is QuranPages.ZiyadahParseResult.Valid ->
+                                MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
 
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (footerText.isNotEmpty()) {
+                                Text(
+                                    text = footerText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = footerColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isEditingChip) {
@@ -1408,32 +1408,25 @@ private fun MurojaahSheetContent(
                 modifier = Modifier.padding(start = 4.dp)
             )
             if (prevDayZiyadahPages != null && prevDayZiyadahPages > 0) {
-                val prevChecked = hasMurojaah && mPages == prevDayZiyadahPages
-                ToggleButton(
-                    checked = prevChecked,
-                    onCheckedChange = {
+                FilledTonalButton(
+                    onClick = {
                         focusManager.clearFocus()
                         onSelectPagesPreset(prevDayZiyadahPages)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
-                    shapes = ToggleButtonDefaults.shapes(
-                        shape = RoundedCornerShape(14.dp),
-                        pressedShape = RoundedCornerShape(16.dp),
-                        checkedShape = RoundedCornerShape(16.dp)
-                    ),
-                    colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 ) {
                     Text(
-                        text = "Ziyadah sebelumnya ($prevDayZiyadahPages hal)",
+                        text = "Gunakan ziyadah sebelumnya ($prevDayZiyadahPages hal)",
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"

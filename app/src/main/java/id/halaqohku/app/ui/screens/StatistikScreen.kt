@@ -2,7 +2,6 @@ package id.halaqohku.app.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -14,17 +13,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -62,16 +62,14 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.SpanStyle
@@ -169,10 +167,11 @@ fun StatistikScreen(
     onSelectPreset: (StatRangePreset) -> Unit,
     onSelectCustomRange: (startIso: String, endIso: String) -> Unit,
     onSelectChartMetric: (StatChartMetric) -> Unit,
+    onSelectBar: (Int) -> Unit,
     onSelectSort: (StatSantriSort) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
-    val listState = rememberLazyListState()
     val semantics = LocalSemanticPalette.current
     val itemColors = ListItemDefaults.segmentedColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -180,11 +179,6 @@ fun StatistikScreen(
 
     var showRangePicker by rememberSaveable { mutableStateOf(false) }
     var selectedSantriId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var selectedBarIndex by rememberSaveable { mutableIntStateOf(0) }
-
-    LaunchedEffect(uiState.chartPoints.size, uiState.range) {
-        selectedBarIndex = (uiState.chartPoints.lastIndex).coerceAtLeast(0)
-    }
 
     val selectedSantri = selectedSantriId?.let { id ->
         uiState.santriStats.firstOrNull { it.santri.id == id }
@@ -247,9 +241,11 @@ fun StatistikScreen(
                 }
 
                 // Connected preset buttons (null selectedOption highlights none when custom range is active)
-                StatPresetConnectedGroup(
-                    selectedPreset = uiState.range.preset,
-                    onSelectPreset = onSelectPreset,
+                SegmentedConnectedButtonGroup(
+                    options = StatRangePreset.entries,
+                    selectedOption = uiState.range.preset,
+                    labelOf = { it.label },
+                    onSelect = onSelectPreset,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -301,9 +297,9 @@ fun StatistikScreen(
                         points = uiState.chartPoints,
                         metric = uiState.chartMetric,
                         bucketCaption = uiState.bucketCaption,
-                        selectedIndex = selectedBarIndex.coerceIn(0, uiState.chartPoints.lastIndex),
+                        selectedIndex = uiState.selectedBarIndex.coerceIn(0, uiState.chartPoints.lastIndex),
                         onSelectMetric = onSelectChartMetric,
-                        onSelectBar = { selectedBarIndex = it }
+                        onSelectBar = onSelectBar
                     )
                 }
             }
@@ -311,35 +307,45 @@ fun StatistikScreen(
             // Perlu Perhatian section
             if (uiState.attentionList.isNotEmpty()) {
                 item(key = "attention_header") {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp)
                             .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(MaterialTheme.colorScheme.error, CircleShape)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(MaterialTheme.colorScheme.error, CircleShape)
+                                )
+                                Text(
+                                    text = "PERLU PERHATIAN",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.7.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(
-                                text = "PERLU PERHATIAN",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.7.sp
-                                ),
+                                text = "${uiState.attentionList.size} santri",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Text(
-                            text = "${uiState.attentionList.size} santri",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            text = "Belum setor per hari ini · Alpha sesuai rentang",
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -490,7 +496,13 @@ fun StatistikScreen(
                             shapes = halaqohSegmentedShapes(idx, uiState.santriStats.size),
                             colors = itemColors,
                             leadingContent = {
-                                val isTop = idx == 0 && uiState.hasAnyActivity
+                                val topMetricValue = when (uiState.sortBy) {
+                                    StatSantriSort.ZIYADAH -> item.ziyadahPages
+                                    StatSantriSort.MUROJAAH -> item.murojaahPages
+                                    StatSantriSort.WIRID -> item.wiridJuzCount
+                                    StatSantriSort.KEHADIRAN -> item.attendancePct ?: 0
+                                }
+                                val isTop = idx == 0 && topMetricValue > 0
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
@@ -610,54 +622,7 @@ fun StatistikScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun StatPresetConnectedGroup(
-    selectedPreset: StatRangePreset?,
-    onSelectPreset: (StatRangePreset) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)
-    ) {
-        val entries = StatRangePreset.entries
-        entries.forEachIndexed { index, preset ->
-            val checked = selectedPreset == preset
-            val shapes = when (index) {
-                0 -> androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes()
-                entries.lastIndex -> androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes()
-                else -> androidx.compose.material3.ButtonGroupDefaults.connectedMiddleButtonShapes()
-            }
-            androidx.compose.material3.ToggleButton(
-                checked = checked,
-                onCheckedChange = { onSelectPreset(preset) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                shapes = shapes,
-                colors = androidx.compose.material3.ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    checkedContainerColor = MaterialTheme.colorScheme.primary,
-                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = preset.label,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
-                    )
-                )
-            }
-        }
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatKpiCard(uiState: StatistikUiState) {
     Surface(
@@ -671,67 +636,65 @@ private fun StatKpiCard(uiState: StatistikUiState) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Total Ziyadah",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(
-                                SpanStyle(
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            ) {
-                                append("${uiState.totalZiyadahPages}")
-                            }
-                            withStyle(
-                                SpanStyle(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            ) {
-                                append(" halaman")
-                            }
-                        },
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                Text(
+                    text = "Total Ziyadah",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        ) {
+                            append("${uiState.totalZiyadahPages}")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) {
+                            append(" halaman")
+                        }
+                    },
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = "${uiState.totalZiyadahCount}× setoran tercatat",
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-
-                uiState.ziyadahDeltaPct?.let { delta ->
-                    val isNegative = delta < 0
-                    val sign = if (delta > 0) "+" else ""
-                    SemanticTagPill(
-                        text = "$sign$delta% ${uiState.deltaComparisonLabel}",
-                        containerColor = if (isNegative) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
-                        contentColor = if (isNegative) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                        bold = true
-                    )
+                    uiState.ziyadahDeltaPct?.let { delta ->
+                        val sign = if (delta > 0) "+" else ""
+                        val (pillBg, pillFg) = when {
+                            delta < 0 -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                            delta > 0 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        SemanticTagPill(
+                            text = "$sign$delta% ${uiState.deltaComparisonLabel}",
+                            containerColor = pillBg,
+                            contentColor = pillFg,
+                            bold = delta != 0
+                        )
+                    }
                 }
             }
 
@@ -860,7 +823,7 @@ private fun StatTrendChartCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticTagPill(
-                    text = "${selectedPoint.label} · ${selectedPoint.valueFor(metric)}$unit",
+                    text = "${selectedPoint.calloutLabel} · ${selectedPoint.valueFor(metric)}$unit",
                     containerColor = calloutBg,
                     contentColor = calloutFg,
                     bold = true
@@ -875,32 +838,29 @@ private fun StatTrendChartCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Pure Compose M3E bar chart with dashed average guide
+            // Pure Compose M3E bar chart with font-scale-safe dashed average guide
             val avgFraction = (avgVal / maxVal.toDouble()).toFloat().coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(142.dp)
+            val barMaxHeight = 88.dp
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Canvas(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 18.dp, bottom = 20.dp)
-                        .fillMaxHeight()
-                ) {
-                    val y = size.height * (1f - avgFraction)
-                    drawLine(
-                        color = dashLineColor,
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = 1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .drawBehind {
+                            val barMaxPx = barMaxHeight.toPx()
+                            val y = (size.height - (barMaxPx * avgFraction)).coerceIn(0f, size.height)
+                            drawLine(
+                                color = dashLineColor,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
+                            )
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom
                 ) {
                     points.forEachIndexed { idx, pt ->
                         val isSel = idx == safeIdx
@@ -920,54 +880,18 @@ private fun StatTrendChartCard(
                             animationSpec = effectsColor,
                             label = "barColor_$idx"
                         )
+                        val barHeight = barMaxHeight * animatedFraction.coerceIn(0.05f, 1f)
 
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onSelectBar(idx) }
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.BottomCenter
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Bottom,
-                                    modifier = Modifier.fillMaxHeight()
-                                ) {
-                                    Text(
-                                        text = v.toString(),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = if (isSel) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.62f)
-                                            .fillMaxHeight(animatedFraction.coerceIn(0.05f, 1f))
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(barColor)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(barMaxHeight - barHeight))
                             Text(
-                                text = pt.label,
+                                text = v.toString(),
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -981,7 +905,45 @@ private fun StatTrendChartCard(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.62f)
+                                    .height(barHeight)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(barColor)
+                            )
                         }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    points.forEachIndexed { idx, pt ->
+                        val isSel = idx == safeIdx
+                        Text(
+                            text = pt.label,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (isSel) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onSelectBar(idx) }
+                        )
                     }
                 }
             }
@@ -1250,6 +1212,7 @@ private fun StatDateRangePickerDialog(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .imePadding()
             ) {
                 Row(
                     modifier = Modifier

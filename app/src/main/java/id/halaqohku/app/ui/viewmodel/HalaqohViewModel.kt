@@ -50,7 +50,6 @@ sealed interface SessionButtonBadge {
 
 data class DayActivitySummary(
     val isFullHoliday: Boolean,
-    val isHalfHoliday: Boolean,
     val hasSetoran: Boolean,
     val attendanceStatus: AttendanceDayStatus
 )
@@ -155,14 +154,10 @@ data class CalendarWindowData(
     fun isFullHoliday(dateIso: String): Boolean =
         isSessionHoliday(dateIso, 1) && isSessionHoliday(dateIso, 2)
 
-    fun isHalfHoliday(dateIso: String): Boolean =
-        isSessionHoliday(dateIso, 1) != isSessionHoliday(dateIso, 2)
-
     fun daySummary(dateIso: String): DayActivitySummary {
         val s1Holiday = isSessionHoliday(dateIso, 1)
         val s2Holiday = isSessionHoliday(dateIso, 2)
         val fullHoliday = s1Holiday && s2Holiday
-        val halfHoliday = s1Holiday != s2Holiday
         val activeSessions = buildList(2) {
             if (!s1Holiday) add(1)
             if (!s2Holiday) add(2)
@@ -187,7 +182,6 @@ data class CalendarWindowData(
         }
         return DayActivitySummary(
             isFullHoliday = fullHoliday,
-            isHalfHoliday = halfHoliday,
             hasSetoran = dateIso in setoranDates,
             attendanceStatus = attendanceStatus
         )
