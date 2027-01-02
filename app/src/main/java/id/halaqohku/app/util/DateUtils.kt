@@ -96,6 +96,8 @@ object DateUtils {
 
     fun formatShortDate(iso: String): String = parseIso(iso).format(shortDateFormatter)
 
+    fun formatShortDateWithYear(iso: String): String = parseIso(iso).format(shortDateYearFormatter)
+
     fun formatShortDateWithYearIfNeeded(iso: String): String {
         val date = parseIso(iso)
         return if (date.year == LocalDate.now().year) {

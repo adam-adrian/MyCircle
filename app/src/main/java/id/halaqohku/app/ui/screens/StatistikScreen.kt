@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,12 +33,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -80,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.ui.components.SegmentedConnectedButtonGroup
 import id.halaqohku.app.ui.components.SemanticTagPill
@@ -1215,7 +1219,7 @@ private fun DetailMetricTile(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StatDateRangePickerDialog(
     currentRange: StatDateRange,
@@ -1228,42 +1232,63 @@ private fun StatDateRangePickerDialog(
     )
     val startMs = state.selectedStartDateMillis
     val endMs = state.selectedEndDateMillis ?: startMs
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
-    DatePickerDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        shape = MaterialTheme.shapes.extraLarge,
-        confirmButton = {
-            TextButton(
-                enabled = startMs != null,
-                onClick = {
-                    val s = startMs ?: return@TextButton
-                    val e = endMs ?: s
-                    onSelectRange(DateUtils.utcMillisToIso(s), DateUtils.utcMillisToIso(e))
-                }
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Surface(
+            color = containerColor,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
-                Text("Terapkan", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        shapes = IconButtonDefaults.shapes()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Tutup"
+                        )
+                    }
+                    TextButton(
+                        enabled = startMs != null,
+                        onClick = {
+                            val s = startMs ?: return@TextButton
+                            val e = endMs ?: s
+                            onSelectRange(DateUtils.utcMillisToIso(s), DateUtils.utcMillisToIso(e))
+                        }
+                    ) {
+                        Text("Terapkan", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                DateRangePicker(
+                    state = state,
+                    showModeToggle = true,
+                    colors = DatePickerDefaults.colors(containerColor = containerColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
             }
         }
-    ) {
-        DateRangePicker(
-            state = state,
-            title = {
-                Text(
-                    text = "Pilih rentang tanggal",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 24.dp, top = 16.dp)
-                )
-            },
-            showModeToggle = false,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(460.dp)
-        )
     }
 }
 

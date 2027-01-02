@@ -57,13 +57,11 @@ data class StatDateRange(
         if (startIso == endIso) return DateUtils.formatShortDateWithYearIfNeeded(startIso)
         val sDate = DateUtils.parseIso(startIso)
         val eDate = DateUtils.parseIso(endIso)
-        val startText = if (sDate.year == eDate.year) {
-            DateUtils.formatShortDate(startIso)
+        return if (sDate.year == eDate.year) {
+            "${DateUtils.formatShortDate(startIso)} – ${DateUtils.formatShortDateWithYearIfNeeded(endIso)}"
         } else {
-            DateUtils.formatShortDateWithYearIfNeeded(startIso)
+            "${DateUtils.formatShortDateWithYear(startIso)} – ${DateUtils.formatShortDateWithYear(endIso)}"
         }
-        val endText = DateUtils.formatShortDateWithYearIfNeeded(endIso)
-        return "$startText – $endText"
     }
 }
 
