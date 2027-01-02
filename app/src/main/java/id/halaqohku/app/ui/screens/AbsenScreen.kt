@@ -76,8 +76,6 @@ fun AbsenScreen(
 ) {
     val semantics = LocalSemanticPalette.current
     val counts = uiState.sessionCounts
-    val session1Holiday = uiState.isSessionHoliday(1)
-    val session2Holiday = uiState.isSessionHoliday(2)
     val currentSessionHoliday = uiState.isSessionHoliday(uiState.selectedSession)
     val activeSessionName = uiState.settings.nameForSession(uiState.selectedSession)
     val isToday = uiState.selectedDateIso == DateUtils.todayIso()
@@ -101,8 +99,8 @@ fun AbsenScreen(
             SessionConnectedButtonGroup(
                 session1Name = uiState.settings.session1Name,
                 session2Name = uiState.settings.session2Name,
-                session1Holiday = session1Holiday,
-                session2Holiday = session2Holiday,
+                session1Badge = uiState.sessionBadge(1),
+                session2Badge = uiState.sessionBadge(2),
                 selectedSession = uiState.selectedSession,
                 onSelectSession = onSelectSession,
                 modifier = Modifier.fillMaxWidth()

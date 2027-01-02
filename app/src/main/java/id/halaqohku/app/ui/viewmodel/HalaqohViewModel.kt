@@ -41,6 +41,13 @@ enum class AttendanceDayStatus {
     COMPLETE
 }
 
+sealed interface SessionButtonBadge {
+    data object None : SessionButtonBadge
+    data object Holiday : SessionButtonBadge
+    data object Complete : SessionButtonBadge
+    data class Partial(val marked: Int, val total: Int) : SessionButtonBadge
+}
+
 data class DayActivitySummary(
     val isFullHoliday: Boolean,
     val isHalfHoliday: Boolean,
@@ -203,6 +210,8 @@ data class HalaqohUiState(
     val totalZiyadahPages: Int = 0,
     val totalMurojaahPages: Int = 0,
     val attendanceForSession: Map<Long, AttendanceStatus> = emptyMap(),
+    val session1MarkedCount: Int = 0,
+    val session2MarkedCount: Int = 0,
     val sessionCounts: SessionCounts = SessionCounts(),
     val latestZiyadahMap: Map<Long, Int> = emptyMap(),
     val selectedDateHolidayOverrides: Map<Int, Boolean> = emptyMap(),
@@ -212,6 +221,18 @@ data class HalaqohUiState(
     val isFullHoliday: Boolean get() = isSessionHoliday(1) && isSessionHoliday(2)
     fun isSessionHoliday(session: Int): Boolean =
         selectedDateHolidayOverrides[session] ?: DateUtils.isWeekend(selectedDateIso)
+
+    fun sessionBadge(session: Int): SessionButtonBadge {
+        if (isSessionHoliday(session)) return SessionButtonBadge.Holiday
+        val marked = if (session == 1) session1MarkedCount else session2MarkedCount
+        val total = santriList.size
+        if (marked <= 0) return SessionButtonBadge.None
+        val isComplete = when (settings.attendanceCompletionMode) {
+            AttendanceCompletionMode.PER_SESI -> true
+            AttendanceCompletionMode.SEMUA_SANTRI -> total > 0 && marked >= total
+        }
+        return if (isComplete) SessionButtonBadge.Complete else SessionButtonBadge.Partial(marked, total)
+    }
 }
 
 sealed interface HalaqohUiEvent {
@@ -357,6 +378,8 @@ class HalaqohViewModel(
         val attMap = dateData.attendanceList
             .filter { it.session == session }
             .associate { it.santriId to it.status }
+        val session1Marked = dateData.attendanceList.count { it.session == 1 && it.santriId in activeIdSet }
+        val session2Marked = dateData.attendanceList.count { it.session == 2 && it.santriId in activeIdSet }
 
         var h = 0
         var s = 0
@@ -391,6 +414,8 @@ class HalaqohViewModel(
             totalZiyadahPages = activeDoneRows.sumOf { it.totalZiyadahPages },
             totalMurojaahPages = activeDoneRows.sumOf { it.totalMurojaahPages },
             attendanceForSession = attMap,
+            session1MarkedCount = session1Marked,
+            session2MarkedCount = session2Marked,
             sessionCounts = SessionCounts(h, s, i, a, u),
             latestZiyadahMap = latestMap,
             selectedDateHolidayOverrides = dateData.selectedDateHolidayOverrides,

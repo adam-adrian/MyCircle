@@ -32,6 +32,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ButtonDefaults
@@ -66,8 +67,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -86,6 +94,7 @@ import id.halaqohku.app.ui.theme.LocalSemanticPalette
 import id.halaqohku.app.ui.viewmodel.AttendanceDayStatus
 import id.halaqohku.app.ui.viewmodel.CalendarWindowData
 import id.halaqohku.app.ui.viewmodel.ExportRange
+import id.halaqohku.app.ui.viewmodel.SessionButtonBadge
 import id.halaqohku.app.util.DateUtils
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
@@ -339,8 +348,8 @@ fun WeekStrip(
         onVisibleWeekChanged(weekMonday)
     }
 
+    val effectsDp = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.unit.Dp>()
     val effectsColor = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
-    val cellShape = RoundedCornerShape(16.dp)
 
     HorizontalPager(
         state = pagerState,
@@ -359,7 +368,7 @@ fun WeekStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             weekDates.forEach { dayIso ->
                 val isSelected = dayIso == selectedDateIso
@@ -370,12 +379,32 @@ fun WeekStrip(
                 val isAbsenComplete = summary.attendanceStatus == AttendanceDayStatus.COMPLETE
                 val isAbsenPartial = summary.attendanceStatus == AttendanceDayStatus.PARTIAL
 
+                val cornerRadius by animateDpAsState(
+                    targetValue = if (isSelected) 14.dp else 20.dp,
+                    animationSpec = effectsDp,
+                    label = "dayCorner"
+                )
+                val safeCorner = cornerRadius.coerceAtLeast(0.dp)
+                val cellShape = RoundedCornerShape(safeCorner)
+
+                val completeFillBg = lerp(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    MaterialTheme.colorScheme.primary,
+                    0.12f
+                )
+                val partialFillBg = lerp(
+                    MaterialTheme.colorScheme.surfaceContainerLow,
+                    MaterialTheme.colorScheme.primaryContainer,
+                    0.42f
+                )
+
                 val bg by animateColorAsState(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.primary
-                        isAbsenComplete -> MaterialTheme.colorScheme.primaryContainer
-                        isAbsenPartial -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
-                        else -> Color.Transparent
+                        isAbsenComplete -> completeFillBg
+                        isAbsenPartial -> partialFillBg
+                        isHoliday -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.40f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow
                     },
                     animationSpec = effectsColor,
                     label = "dayBg"
@@ -383,7 +412,7 @@ fun WeekStrip(
                 val dayNumColor by animateColorAsState(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.onPrimary
-                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = if (isToday) 0.90f else 0.82f)
+                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = if (isToday) 0.94f else 0.86f)
                         isAbsenComplete -> MaterialTheme.colorScheme.onPrimaryContainer
                         isFuture -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
                         else -> MaterialTheme.colorScheme.onSurface
@@ -394,10 +423,10 @@ fun WeekStrip(
                 val dayNameColor by animateColorAsState(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.84f)
-                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = if (isToday) 0.88f else 0.68f)
+                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = if (isToday) 0.90f else 0.72f)
                         isToday -> MaterialTheme.colorScheme.primary
-                        isAbsenComplete -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-                        isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
+                        isAbsenComplete -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+                        isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f)
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     animationSpec = effectsColor,
@@ -405,9 +434,9 @@ fun WeekStrip(
                 )
                 val setoranDotColor by animateColorAsState(
                     targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
+                        MaterialTheme.colorScheme.tertiaryContainer
                     } else {
-                        MaterialTheme.colorScheme.primary
+                        MaterialTheme.colorScheme.tertiary
                     },
                     animationSpec = effectsColor,
                     label = "setoranDotColor"
@@ -426,20 +455,50 @@ fun WeekStrip(
                     if (summary.hasSetoran) add("ada setoran")
                 }.joinToString(", ").ifEmpty { "kosong" }
 
+                val useDashedBorder = !isSelected && isAbsenPartial && !isHoliday
+                val dashedBorderWidth = if (isToday) 2.dp else 1.5.dp
+                val dashedBorderColor = if (isToday) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
+                }
+
                 val borderModifier = when {
                     isSelected -> Modifier
+                    useDashedBorder -> Modifier.drawWithContent {
+                        drawContent()
+                        val strokePx = dashedBorderWidth.toPx()
+                        val inset = strokePx / 2f
+                        val cornerPx = (safeCorner.toPx() - inset).coerceAtLeast(0f)
+                        drawRoundRect(
+                            color = dashedBorderColor,
+                            topLeft = Offset(inset, inset),
+                            size = Size(
+                                (size.width - strokePx).coerceAtLeast(0f),
+                                (size.height - strokePx).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            style = Stroke(
+                                width = strokePx,
+                                pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                                    0f
+                                )
+                            )
+                        )
+                    }
                     isToday -> Modifier.border(
                         width = 2.dp,
                         color = if (isHoliday) {
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.84f)
                         } else {
                             MaterialTheme.colorScheme.primary
                         },
                         shape = cellShape
                     )
-                    isAbsenPartial -> Modifier.border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                    isHoliday -> Modifier.border(
+                        width = 1.25.dp,
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.38f),
                         shape = cellShape
                     )
                     else -> Modifier
@@ -497,7 +556,7 @@ fun WeekStrip(
                         if (summary.hasSetoran) {
                             Box(
                                 modifier = Modifier
-                                    .size(4.5.dp)
+                                    .size(5.dp)
                                     .background(setoranDotColor, CircleShape)
                             )
                         }
@@ -572,22 +631,23 @@ fun HalaqohDatePickerDialog(
 fun SessionConnectedButtonGroup(
     session1Name: String,
     session2Name: String,
-    session1Holiday: Boolean = false,
-    session2Holiday: Boolean = false,
+    session1Badge: SessionButtonBadge = SessionButtonBadge.None,
+    session2Badge: SessionButtonBadge = SessionButtonBadge.None,
     selectedSession: Int,
     onSelectSession: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val options = listOf(
-        Triple(1, session1Name, session1Holiday),
-        Triple(2, session2Name, session2Holiday)
+        Triple(1, session1Name, session1Badge),
+        Triple(2, session2Name, session2Badge)
     )
     Row(
         modifier = modifier.selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
     ) {
-        options.forEachIndexed { index, (session, name, isHoliday) ->
+        options.forEachIndexed { index, (session, name, badge) ->
             val checked = selectedSession == session
+            val isHoliday = badge is SessionButtonBadge.Holiday
             ToggleButton(
                 checked = checked,
                 onCheckedChange = { if (it) onSelectSession(session) },
@@ -621,15 +681,47 @@ fun SessionConnectedButtonGroup(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (isHoliday) {
-                        Text(
-                            text = " · libur",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    when (badge) {
+                        SessionButtonBadge.None -> Unit
+                        SessionButtonBadge.Holiday -> {
+                            Text(
+                                text = " · libur",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        SessionButtonBadge.Complete -> {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Sudah diisi",
+                                tint = if (checked) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        is SessionButtonBadge.Partial -> {
+                            Text(
+                                text = " · ${badge.marked}/${badge.total}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (checked) {
+                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
