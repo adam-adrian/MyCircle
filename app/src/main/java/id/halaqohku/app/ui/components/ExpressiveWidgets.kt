@@ -339,7 +339,6 @@ fun WeekStrip(
         onVisibleWeekChanged(weekMonday)
     }
 
-    val effectsDp = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.unit.Dp>()
     val effectsColor = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     val cellShape = RoundedCornerShape(16.dp)
 
@@ -368,11 +367,14 @@ fun WeekStrip(
                 val isFuture = dayIso > todayIso
                 val summary = calendarWindow.daySummary(dayIso)
                 val isHoliday = summary.isFullHoliday
+                val isAbsenComplete = summary.attendanceStatus == AttendanceDayStatus.COMPLETE
+                val isAbsenPartial = summary.attendanceStatus == AttendanceDayStatus.PARTIAL
 
                 val bg by animateColorAsState(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.primary
-                        isToday -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        isAbsenComplete -> MaterialTheme.colorScheme.primaryContainer
+                        isAbsenPartial -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
                         else -> Color.Transparent
                     },
                     animationSpec = effectsColor,
@@ -382,7 +384,8 @@ fun WeekStrip(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.onPrimary
                         isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = if (isToday) 0.90f else 0.82f)
-                        isFuture -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
+                        isAbsenComplete -> MaterialTheme.colorScheme.onPrimaryContainer
+                        isFuture -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                     animationSpec = effectsColor,
@@ -390,9 +393,11 @@ fun WeekStrip(
                 )
                 val dayNameColor by animateColorAsState(
                     targetValue = when {
-                        isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f)
-                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = 0.68f)
-                        isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
+                        isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.84f)
+                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = if (isToday) 0.88f else 0.68f)
+                        isToday -> MaterialTheme.colorScheme.primary
+                        isAbsenComplete -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                        isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     animationSpec = effectsColor,
@@ -406,32 +411,6 @@ fun WeekStrip(
                     },
                     animationSpec = effectsColor,
                     label = "setoranDotColor"
-                )
-                val absenBarColor by animateColorAsState(
-                    targetValue = when (summary.attendanceStatus) {
-                        AttendanceDayStatus.COMPLETE -> if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.tertiary
-                        }
-                        AttendanceDayStatus.PARTIAL -> if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.62f)
-                        } else {
-                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.62f)
-                        }
-                        AttendanceDayStatus.NONE, AttendanceDayStatus.HOLIDAY -> Color.Transparent
-                    },
-                    animationSpec = effectsColor,
-                    label = "absenBarColor"
-                )
-                val absenBarWidth by animateDpAsState(
-                    targetValue = when (summary.attendanceStatus) {
-                        AttendanceDayStatus.COMPLETE -> 16.dp
-                        AttendanceDayStatus.PARTIAL -> 7.dp
-                        AttendanceDayStatus.NONE, AttendanceDayStatus.HOLIDAY -> 0.dp
-                    },
-                    animationSpec = effectsDp,
-                    label = "absenBarWidth"
                 )
 
                 val dayName = DateUtils.shortDayName(dayIso)
@@ -447,19 +426,23 @@ fun WeekStrip(
                     if (summary.hasSetoran) add("ada setoran")
                 }.joinToString(", ").ifEmpty { "kosong" }
 
-                val todayBorderColor = if (isHoliday) {
-                    MaterialTheme.colorScheme.error.copy(alpha = 0.72f)
-                } else {
-                    MaterialTheme.colorScheme.primary
-                }
-                val borderModifier = if (isToday && !isSelected) {
-                    Modifier.border(
-                        width = 1.5.dp,
-                        color = todayBorderColor,
+                val borderModifier = when {
+                    isSelected -> Modifier
+                    isToday -> Modifier.border(
+                        width = 2.dp,
+                        color = if (isHoliday) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                         shape = cellShape
                     )
-                } else {
-                    Modifier
+                    isAbsenPartial -> Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                        shape = cellShape
+                    )
+                    else -> Modifier
                 }
 
                 Column(
@@ -483,13 +466,18 @@ fun WeekStrip(
                         text = dayName,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
-                            lineHeight = 12.sp
+                            lineHeight = 12.sp,
+                            fontWeight = when {
+                                isToday -> FontWeight.Bold
+                                isSelected -> FontWeight.SemiBold
+                                else -> FontWeight.Normal
+                            }
                         ),
                         color = dayNameColor,
                         maxLines = 1,
                         softWrap = false
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = dayNum.toString(),
                         style = MaterialTheme.typography.titleSmall.copy(
@@ -502,36 +490,16 @@ fun WeekStrip(
                         softWrap = false
                     )
                     Spacer(modifier = Modifier.height(5.dp))
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier.height(11.dp)
+                    Box(
+                        modifier = Modifier.height(6.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier.height(4.5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (summary.hasSetoran) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(4.5.dp)
-                                        .background(setoranDotColor, CircleShape)
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier.height(3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val clampedWidth = absenBarWidth.coerceAtLeast(0.dp)
-                            if (clampedWidth > 0.dp) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(clampedWidth)
-                                        .height(3.dp)
-                                        .background(absenBarColor, CircleShape)
-                                )
-                            }
+                        if (summary.hasSetoran) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.5.dp)
+                                    .background(setoranDotColor, CircleShape)
+                            )
                         }
                     }
                 }
