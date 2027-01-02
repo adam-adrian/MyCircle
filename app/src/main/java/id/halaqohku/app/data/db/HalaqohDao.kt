@@ -212,6 +212,63 @@ interface HalaqohDao {
     )
     suspend fun getLatestZiyadahEndBeforeDate(santriId: Long, beforeDateIso: String): Int?
 
+    /**
+     * Total Ziyadah pages on the santri's most recent Ziyadah date strictly before [beforeDateIso].
+     */
+    @Query(
+        """
+        SELECT SUM(zCount) FROM setoran_entries
+        WHERE santriId = :santriId
+          AND zCount > 0
+          AND dateIso = (
+              SELECT MAX(dateIso) FROM setoran_entries
+              WHERE santriId = :santriId AND zCount > 0 AND dateIso < :beforeDateIso
+          )
+        """
+    )
+    suspend fun getPreviousDayZiyadahPages(santriId: Long, beforeDateIso: String): Int?
+
+    // --- Statistik Queries (active santri only) ---
+    @Query(
+        """
+        SELECT se.*
+        FROM setoran_entries se
+        INNER JOIN santri s ON s.id = se.santriId
+        WHERE s.isActive = 1
+          AND (:startIso IS NULL OR se.dateIso >= :startIso)
+          AND (:endIso IS NULL OR se.dateIso <= :endIso)
+        ORDER BY se.dateIso ASC, se.createdAt ASC, se.id ASC
+        """
+    )
+    fun observeActiveSetoranInRange(startIso: String?, endIso: String?): Flow<List<SetoranEntryEntity>>
+
+    @Query(
+        """
+        SELECT a.*
+        FROM attendance a
+        INNER JOIN santri s ON s.id = a.santriId
+        LEFT JOIN session_holidays sh ON sh.dateIso = a.dateIso AND sh.session = a.session
+        WHERE s.isActive = 1
+          AND COALESCE(sh.isHoliday, CASE WHEN strftime('%w', a.dateIso) IN ('0', '6') THEN 1 ELSE 0 END) = 0
+          AND (:startIso IS NULL OR a.dateIso >= :startIso)
+          AND (:endIso IS NULL OR a.dateIso <= :endIso)
+        ORDER BY a.dateIso ASC
+        """
+    )
+    fun observeActiveNonHolidayAttendanceInRange(startIso: String?, endIso: String?): Flow<List<AttendanceEntity>>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(se.zCount), 0)
+        FROM setoran_entries se
+        INNER JOIN santri s ON s.id = se.santriId
+        WHERE s.isActive = 1
+          AND se.dateIso >= :startIso
+          AND se.dateIso <= :endIso
+        """
+    )
+    fun observeActiveZiyadahPagesInRange(startIso: String, endIso: String): Flow<Int>
+
     // --- Export Count Queries (lightweight) ---
     @Query(
         """

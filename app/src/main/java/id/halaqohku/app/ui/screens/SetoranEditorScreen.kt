@@ -220,14 +220,14 @@ fun SetoranEditorScreen(
     val draftNoteHelper = when {
         !hasDraftNote -> ""
         editorState.ziyadahSessions.isNotEmpty() ->
-            "Ketuk '+ Sesi' untuk mengaitkan catatan ke Hal. ${editorState.zStartText}"
+            "Ketuk '+ Ziyadah' untuk mengaitkan catatan ke Hal. ${editorState.zStartText}"
         else ->
-            "Disimpan sebagai catatan harian · ketuk '+ Sesi' untuk mengaitkan ke Hal. ${editorState.zStartText}"
+            "Disimpan sebagai catatan harian · ketuk '+ Ziyadah' untuk mengaitkan ke Hal. ${editorState.zStartText}"
     }
 
     val notePlaceholder = when {
-        editingSession != null -> "Catatan sesi ${editingSession.zNotation}"
-        else -> "Catatan sesi (opsional)"
+        editingSession != null -> "Catatan ${editingSession.zNotation}"
+        else -> "Catatan ziyadah (opsional)"
     }
 
     val isImeVisible = WindowInsets.isImeVisible
@@ -454,7 +454,7 @@ fun SetoranEditorScreen(
                             }
                             if (editorState.ziyadahSessions.isNotEmpty()) {
                                 Text(
-                                    text = "${editorState.ziyadahSessions.size} sesi · $totalCommittedZPages hal",
+                                    text = "${editorState.ziyadahSessions.size}× · $totalCommittedZPages hal",
                                     maxLines = 1,
                                     softWrap = false,
                                     style = MaterialTheme.typography.labelMedium.copy(
@@ -745,7 +745,7 @@ fun SetoranEditorScreen(
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text(
-                                        text = if (isEditingChip) "Perbarui" else "+ Sesi",
+                                        text = if (isEditingChip) "Perbarui" else "+ Ziyadah",
                                         style = MaterialTheme.typography.labelLarge
                                     )
                                 }
@@ -902,6 +902,7 @@ fun SetoranEditorScreen(
                     MurojaahSheetContent(
                         mPages = editorState.mPages,
                         mReps = editorState.mReps,
+                        prevDayZiyadahPages = editorState.prevDayZiyadahPages,
                         onPagesInput = onMurojaahPagesInput,
                         onSelectPagesPreset = onSelectMurojaahPagesPreset,
                         onStepPages = onStepMurojaahPages,
@@ -1308,6 +1309,7 @@ private fun FlatCounterStepper(
 private fun MurojaahSheetContent(
     mPages: Int,
     mReps: Int,
+    prevDayZiyadahPages: Int?,
     onPagesInput: (String) -> Unit,
     onSelectPagesPreset: (Int) -> Unit,
     onStepPages: (Int) -> Unit,
@@ -1405,6 +1407,40 @@ private fun MurojaahSheetContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp)
             )
+            if (prevDayZiyadahPages != null && prevDayZiyadahPages > 0) {
+                val prevChecked = hasMurojaah && mPages == prevDayZiyadahPages
+                ToggleButton(
+                    checked = prevChecked,
+                    onCheckedChange = {
+                        focusManager.clearFocus()
+                        onSelectPagesPreset(prevDayZiyadahPages)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shapes = ToggleButtonDefaults.shapes(
+                        shape = RoundedCornerShape(14.dp),
+                        pressedShape = RoundedCornerShape(16.dp),
+                        checkedShape = RoundedCornerShape(16.dp)
+                    ),
+                    colors = ToggleButtonDefaults.toggleButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        checkedContainerColor = MaterialTheme.colorScheme.primary,
+                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Text(
+                        text = "Ziyadah sebelumnya ($prevDayZiyadahPages hal)",
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)

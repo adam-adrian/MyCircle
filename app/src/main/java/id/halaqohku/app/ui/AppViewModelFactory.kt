@@ -9,6 +9,7 @@ import id.halaqohku.app.data.HalaqohRepository
 import id.halaqohku.app.ui.viewmodel.ExportViewModel
 import id.halaqohku.app.ui.viewmodel.HalaqohViewModel
 import id.halaqohku.app.ui.viewmodel.SantriViewModel
+import id.halaqohku.app.ui.viewmodel.StatistikViewModel
 
 class AppViewModelFactory(
     private val repository: HalaqohRepository,
@@ -24,6 +25,8 @@ class AppViewModelFactory(
                 SantriViewModel(repository) as T
             modelClass.isAssignableFrom(ExportViewModel::class.java) ->
                 ExportViewModel(repository, preferences, savedStateHandle) as T
+            modelClass.isAssignableFrom(StatistikViewModel::class.java) ->
+                StatistikViewModel(repository) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

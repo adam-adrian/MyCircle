@@ -160,7 +160,7 @@ fun SetoranScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "${uiState.totalZiyadahSessions} sesi Ziyadah (${uiState.totalZiyadahPages} hal)",
+                            text = "${uiState.totalZiyadahSessions}× Ziyadah (${uiState.totalZiyadahPages} hal)",
                             maxLines = 1,
                             softWrap = false,
                             style = MaterialTheme.typography.bodySmall.copy(
@@ -360,7 +360,7 @@ fun SetoranScreen(
             if (uiState.doneSantri.isNotEmpty()) {
                 item(key = "header_done") {
                     val doneCountLabel = if (uiState.totalZiyadahSessions > 0) {
-                        "${uiState.doneSantri.size} santri · ${uiState.totalZiyadahSessions} sesi Ziyadah"
+                        "${uiState.doneSantri.size} santri · ${uiState.totalZiyadahSessions}× Ziyadah"
                     } else {
                         "${uiState.doneSantri.size} santri"
                     }

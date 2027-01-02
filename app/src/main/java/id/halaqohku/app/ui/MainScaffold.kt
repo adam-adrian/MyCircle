@@ -107,12 +107,16 @@ import id.halaqohku.app.ui.screens.SantriScreen
 import id.halaqohku.app.ui.screens.SetoranEditorScreen
 import id.halaqohku.app.ui.screens.SetoranScreen
 import id.halaqohku.app.ui.screens.SettingsScreen
+import id.halaqohku.app.ui.screens.StatistikScreen
+import id.halaqohku.app.ui.screens.StatistikTopAppBar
 import id.halaqohku.app.ui.viewmodel.ExportEvent
 import id.halaqohku.app.ui.viewmodel.ExportViewModel
 import id.halaqohku.app.ui.viewmodel.HalaqohUiEvent
 import id.halaqohku.app.ui.viewmodel.HalaqohViewModel
 import id.halaqohku.app.ui.viewmodel.SantriViewModel
 import id.halaqohku.app.ui.viewmodel.SetoranEditorState
+import id.halaqohku.app.ui.viewmodel.StatistikUiEvent
+import id.halaqohku.app.ui.viewmodel.StatistikViewModel
 import id.halaqohku.app.util.DateUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -151,11 +155,13 @@ fun MainScaffold(
 
     val santriVm: SantriViewModel = viewModel(factory = factory)
     val exportVm: ExportViewModel = viewModel(factory = factory)
+    val statistikVm: StatistikViewModel = viewModel(factory = factory)
 
     val halaqohState by halaqohVm.uiState.collectAsStateWithLifecycle()
     val editorState by halaqohVm.editorState.collectAsStateWithLifecycle()
     val santriState by santriVm.uiState.collectAsStateWithLifecycle()
     val exportState by exportVm.uiState.collectAsStateWithLifecycle()
+    val statistikState by statistikVm.uiState.collectAsStateWithLifecycle()
 
     var todayIso by remember { mutableStateOf(DateUtils.todayIso()) }
     DisposableEffect(lifecycleOwner) {
@@ -187,6 +193,10 @@ fun MainScaffold(
 
     LaunchedEffect(halaqohState.selectedDateIso) {
         exportVm.syncActiveDate(halaqohState.selectedDateIso)
+    }
+
+    LaunchedEffect(todayIso) {
+        statistikVm.syncToday(todayIso)
     }
 
     val isEditorOpen = editorState != null
@@ -287,6 +297,22 @@ fun MainScaffold(
                     }
                 }
             }
+            launch {
+                statistikVm.events.collect { event ->
+                    when (event) {
+                        is StatistikUiEvent.ShowMessage -> showSnackbarNonBlocking(event.text)
+                        is StatistikUiEvent.CopyText -> {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Rekap Statistik HalaqohKu", event.text))
+                                showSnackbarNonBlocking(event.toastMessage)
+                            } else {
+                                showSnackbarNonBlocking("Clipboard tidak tersedia", forceOverride = true)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -365,8 +391,10 @@ fun MainScaffold(
                     }
 
                     MainDestination.STATISTIK -> {
-                        TemplateTopAppBar(
-                            title = "Statistik",
+                        StatistikTopAppBar(
+                            activeSantriCount = statistikState.activeSantriCount,
+                            canShare = statistikState.hasAnyActivity,
+                            onShareWa = statistikVm::copyWaRecap,
                             onOpenSettings = { subScreen = SubScreen.SETTINGS }
                         )
                     }
@@ -478,10 +506,12 @@ fun MainScaffold(
                         }
 
                         MainDestination.STATISTIK -> {
-                            TemplatePlaceholderPage(
-                                icon = Icons.Outlined.Assessment,
-                                title = "Statistik Halaqoh",
-                                description = "Ringkasan progres ziyadah, murojaah, dan kehadiran akan hadir di sini."
+                            StatistikScreen(
+                                uiState = statistikState,
+                                onSelectPreset = statistikVm::selectPreset,
+                                onSelectCustomRange = statistikVm::selectCustomRange,
+                                onSelectChartMetric = statistikVm::selectChartMetric,
+                                onSelectSort = statistikVm::selectSort
                             )
                         }
 

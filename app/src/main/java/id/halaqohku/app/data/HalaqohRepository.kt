@@ -291,6 +291,18 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
     suspend fun getLatestZiyadahEndBeforeDate(santriId: Long, beforeDateIso: String): Int? =
         dao.getLatestZiyadahEndBeforeDate(santriId, beforeDateIso)
 
+    suspend fun getPreviousDayZiyadahPages(santriId: Long, beforeDateIso: String): Int? =
+        dao.getPreviousDayZiyadahPages(santriId, beforeDateIso)
+
+    fun observeActiveSetoranInRange(startIso: String?, endIso: String?): Flow<List<SetoranEntryEntity>> =
+        dao.observeActiveSetoranInRange(startIso, endIso)
+
+    fun observeActiveNonHolidayAttendanceInRange(startIso: String?, endIso: String?): Flow<List<AttendanceEntity>> =
+        dao.observeActiveNonHolidayAttendanceInRange(startIso, endIso)
+
+    fun observeActiveZiyadahPagesInRange(startIso: String, endIso: String): Flow<Int> =
+        dao.observeActiveZiyadahPagesInRange(startIso, endIso)
+
     /**
      * Returns true if an existing entry was updated or a new entry was inserted.
      */
