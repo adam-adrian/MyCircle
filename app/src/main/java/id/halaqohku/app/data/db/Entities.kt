@@ -148,6 +148,12 @@ data class LastSetoranDateInfo(
     val lastDateIso: String
 )
 
+data class AttendanceSessionCount(
+    val dateIso: String,
+    val session: Int,
+    val markedCount: Int
+)
+
 data class SantriIdName(
     val id: Long,
     val name: String,

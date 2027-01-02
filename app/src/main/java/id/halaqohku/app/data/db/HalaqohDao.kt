@@ -51,13 +51,19 @@ interface HalaqohDao {
 
     @Query(
         """
-        SELECT DISTINCT a.dateIso
+        SELECT a.dateIso AS dateIso,
+               a.session AS session,
+               COUNT(DISTINCT a.santriId) AS markedCount
         FROM attendance a
         INNER JOIN santri s ON s.id = a.santriId
-        WHERE s.isActive = 1 AND a.dateIso >= :startIso AND a.dateIso <= :endIso
+        LEFT JOIN session_holidays sh ON sh.dateIso = a.dateIso AND sh.session = a.session
+        WHERE s.isActive = 1
+          AND COALESCE(sh.isHoliday, CASE WHEN strftime('%w', a.dateIso) IN ('0', '6') THEN 1 ELSE 0 END) = 0
+          AND a.dateIso >= :startIso AND a.dateIso <= :endIso
+        GROUP BY a.dateIso, a.session
         """
     )
-    fun observeAttendanceDatesInRange(startIso: String, endIso: String): Flow<List<String>>
+    fun observeAttendanceSessionCountsInRange(startIso: String, endIso: String): Flow<List<AttendanceSessionCount>>
 
     @Query("SELECT * FROM attendance WHERE santriId = :santriId AND dateIso = :dateIso AND session = :session LIMIT 1")
     suspend fun getAttendance(santriId: Long, dateIso: String, session: Int): AttendanceEntity?

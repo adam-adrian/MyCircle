@@ -11,16 +11,16 @@ enum class ThemeMode(val label: String) {
     DARK("Gelap")
 }
 
-enum class CalendarIndicatorMode(val label: String) {
-    DUA_TITIK("Dua Titik"),
-    RINGKAS("Ringkas")
+enum class AttendanceCompletionMode(val label: String) {
+    PER_SESI("Per Sesi"),
+    SEMUA_SANTRI("Semua Santri")
 }
 
 data class AppSettings(
     val session1Name: String = DEFAULT_SESSION_1,
     val session2Name: String = DEFAULT_SESSION_2,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val calendarIndicatorMode: CalendarIndicatorMode = CalendarIndicatorMode.DUA_TITIK
+    val attendanceCompletionMode: AttendanceCompletionMode = AttendanceCompletionMode.PER_SESI
 ) {
     fun nameForSession(session: Int): String = if (session == 1) session1Name else session2Name
 
@@ -43,14 +43,17 @@ class AppPreferences(context: Context) {
             ?.takeIf { it.isNotBlank() } ?: AppSettings.DEFAULT_SESSION_2
         val modeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
         val mode = ThemeMode.entries.firstOrNull { it.name == modeName } ?: ThemeMode.SYSTEM
-        val indName = prefs.getString(KEY_CAL_INDICATOR_MODE, CalendarIndicatorMode.DUA_TITIK.name)
-        val indMode = CalendarIndicatorMode.entries.firstOrNull { it.name == indName }
-            ?: CalendarIndicatorMode.DUA_TITIK
+        val completionName = prefs.getString(
+            KEY_ATTENDANCE_COMPLETION_MODE,
+            AttendanceCompletionMode.PER_SESI.name
+        )
+        val completionMode = AttendanceCompletionMode.entries.firstOrNull { it.name == completionName }
+            ?: AttendanceCompletionMode.PER_SESI
         return AppSettings(
             session1Name = s1,
             session2Name = s2,
             themeMode = mode,
-            calendarIndicatorMode = indMode
+            attendanceCompletionMode = completionMode
         )
     }
 
@@ -68,8 +71,8 @@ class AppPreferences(context: Context) {
         _settings.value = readSettings()
     }
 
-    fun updateCalendarIndicatorMode(mode: CalendarIndicatorMode) {
-        prefs.edit().putString(KEY_CAL_INDICATOR_MODE, mode.name).apply()
+    fun updateAttendanceCompletionMode(mode: AttendanceCompletionMode) {
+        prefs.edit().putString(KEY_ATTENDANCE_COMPLETION_MODE, mode.name).apply()
         _settings.value = readSettings()
     }
 
@@ -78,6 +81,6 @@ class AppPreferences(context: Context) {
         private const val KEY_SESSION_1 = "session_1_name"
         private const val KEY_SESSION_2 = "session_2_name"
         private const val KEY_THEME_MODE = "theme_mode"
-        private const val KEY_CAL_INDICATOR_MODE = "calendar_indicator_mode"
+        private const val KEY_ATTENDANCE_COMPLETION_MODE = "attendance_completion_mode"
     }
 }

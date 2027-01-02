@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.halaqohku.app.data.AppPreferences
 import id.halaqohku.app.data.AppSettings
-import id.halaqohku.app.data.CalendarIndicatorMode
+import id.halaqohku.app.data.AttendanceCompletionMode
 import id.halaqohku.app.data.HalaqohRepository
 import id.halaqohku.app.data.ThemeMode
 import id.halaqohku.app.data.ZiyadahSessionItem
@@ -34,15 +34,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class AttendanceDayStatus {
+    HOLIDAY,
+    NONE,
+    PARTIAL,
+    COMPLETE
+}
+
 data class DayActivitySummary(
     val isFullHoliday: Boolean,
+    val isHalfHoliday: Boolean,
     val hasSetoran: Boolean,
-    val hasAttendance: Boolean
-) {
-    val hasBoth: Boolean get() = hasSetoran && hasAttendance
-    val hasAny: Boolean get() = hasSetoran || hasAttendance
-    val hasOnlyOne: Boolean get() = hasSetoran != hasAttendance
-}
+    val attendanceStatus: AttendanceDayStatus
+)
 
 data class SetoranEditorState(
     val santriId: Long,
@@ -130,8 +134,10 @@ data class DoneSantriDailyRow(
 data class CalendarWindowData(
     val month: YearMonth = DateUtils.yearMonthOf(DateUtils.todayIso()),
     val setoranDates: Set<String> = emptySet(),
-    val attendanceDates: Set<String> = emptySet(),
-    val holidayOverridesByDate: Map<String, Map<Int, Boolean>> = emptyMap()
+    val attendanceCountsByDate: Map<String, Map<Int, Int>> = emptyMap(),
+    val holidayOverridesByDate: Map<String, Map<Int, Boolean>> = emptyMap(),
+    val activeSantriCount: Int = 0,
+    val attendanceCompletionMode: AttendanceCompletionMode = AttendanceCompletionMode.PER_SESI
 ) {
     fun isSessionHoliday(dateIso: String, session: Int): Boolean {
         val override = holidayOverridesByDate[dateIso]?.get(session)
@@ -144,11 +150,40 @@ data class CalendarWindowData(
     fun isHalfHoliday(dateIso: String): Boolean =
         isSessionHoliday(dateIso, 1) != isSessionHoliday(dateIso, 2)
 
-    fun daySummary(dateIso: String): DayActivitySummary = DayActivitySummary(
-        isFullHoliday = isFullHoliday(dateIso),
-        hasSetoran = dateIso in setoranDates,
-        hasAttendance = dateIso in attendanceDates
-    )
+    fun daySummary(dateIso: String): DayActivitySummary {
+        val s1Holiday = isSessionHoliday(dateIso, 1)
+        val s2Holiday = isSessionHoliday(dateIso, 2)
+        val fullHoliday = s1Holiday && s2Holiday
+        val halfHoliday = s1Holiday != s2Holiday
+        val activeSessions = buildList(2) {
+            if (!s1Holiday) add(1)
+            if (!s2Holiday) add(2)
+        }
+        val sessionCounts = attendanceCountsByDate[dateIso].orEmpty()
+        val attendanceStatus = if (activeSessions.isEmpty()) {
+            AttendanceDayStatus.HOLIDAY
+        } else {
+            val anyMarked = activeSessions.any { (sessionCounts[it] ?: 0) > 0 }
+            if (!anyMarked) {
+                AttendanceDayStatus.NONE
+            } else {
+                val allComplete = activeSessions.all { session ->
+                    val count = sessionCounts[session] ?: 0
+                    when (attendanceCompletionMode) {
+                        AttendanceCompletionMode.PER_SESI -> count > 0
+                        AttendanceCompletionMode.SEMUA_SANTRI -> activeSantriCount > 0 && count >= activeSantriCount
+                    }
+                }
+                if (allComplete) AttendanceDayStatus.COMPLETE else AttendanceDayStatus.PARTIAL
+            }
+        }
+        return DayActivitySummary(
+            isFullHoliday = fullHoliday,
+            isHalfHoliday = halfHoliday,
+            hasSetoran = dateIso in setoranDates,
+            attendanceStatus = attendanceStatus
+        )
+    }
 }
 
 data class HalaqohUiState(
@@ -171,8 +206,6 @@ data class HalaqohUiState(
     val sessionCounts: SessionCounts = SessionCounts(),
     val latestZiyadahMap: Map<Long, Int> = emptyMap(),
     val selectedDateHolidayOverrides: Map<Int, Boolean> = emptyMap(),
-    val selectedDateHasSetoran: Boolean = false,
-    val selectedDateHasAttendance: Boolean = false,
     val calendarWindow: CalendarWindowData = CalendarWindowData(),
     val isLoading: Boolean = true
 ) {
@@ -225,16 +258,19 @@ class HalaqohViewModel(
         val (startIso, endIso) = DateUtils.monthWindowRange(ym)
         combine(
             repository.observeSetoranDatesInRange(startIso, endIso),
-            repository.observeAttendanceDatesInRange(startIso, endIso),
+            repository.observeAttendanceSessionCountsInRange(startIso, endIso),
             repository.observeHolidaysInRange(startIso, endIso)
-        ) { setDates, attDates, holidays ->
+        ) { setDates, attCounts, holidays ->
+            val attCountMap = attCounts
+                .groupBy { it.dateIso }
+                .mapValues { (_, list) -> list.associate { it.session to it.markedCount } }
             val holidayMap = holidays
                 .groupBy { it.dateIso }
                 .mapValues { (_, list) -> list.associate { it.session to it.isHoliday } }
             CalendarWindowData(
                 month = ym,
                 setoranDates = setDates.toSet(),
-                attendanceDates = attDates.toSet(),
+                attendanceCountsByDate = attCountMap,
                 holidayOverridesByDate = holidayMap
             )
         }
@@ -358,9 +394,10 @@ class HalaqohViewModel(
             sessionCounts = SessionCounts(h, s, i, a, u),
             latestZiyadahMap = latestMap,
             selectedDateHolidayOverrides = dateData.selectedDateHolidayOverrides,
-            selectedDateHasSetoran = activeDoneRows.isNotEmpty(),
-            selectedDateHasAttendance = dateData.attendanceList.any { it.santriId in activeIdSet },
-            calendarWindow = dateData.calendarWindow,
+            calendarWindow = dateData.calendarWindow.copy(
+                activeSantriCount = santriList.size,
+                attendanceCompletionMode = settings.attendanceCompletionMode
+            ),
             isLoading = false
         )
     }.stateIn(
@@ -562,8 +599,8 @@ class HalaqohViewModel(
         preferences.updateThemeMode(mode)
     }
 
-    fun setCalendarIndicatorMode(mode: CalendarIndicatorMode) {
-        preferences.updateCalendarIndicatorMode(mode)
+    fun setAttendanceCompletionMode(mode: AttendanceCompletionMode) {
+        preferences.updateAttendanceCompletionMode(mode)
     }
 
     // --- Catatan Harian 1 Santri Editor (Draft-first Ziyadah + 1x/day extras) ---

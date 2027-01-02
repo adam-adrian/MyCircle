@@ -3,6 +3,7 @@ package id.halaqohku.app.data
 import androidx.room.withTransaction
 import id.halaqohku.app.data.db.AttendanceEntity
 import id.halaqohku.app.data.db.AttendanceExportRow
+import id.halaqohku.app.data.db.AttendanceSessionCount
 import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.data.db.HalaqohDatabase
 import id.halaqohku.app.data.db.LastSetoranDateInfo
@@ -43,8 +44,8 @@ class HalaqohRepository(private val database: HalaqohDatabase) {
     fun observeAttendanceForDate(dateIso: String): Flow<List<AttendanceEntity>> =
         dao.observeAttendanceForDate(dateIso)
 
-    fun observeAttendanceDatesInRange(startIso: String, endIso: String): Flow<List<String>> =
-        dao.observeAttendanceDatesInRange(startIso, endIso)
+    fun observeAttendanceSessionCountsInRange(startIso: String, endIso: String): Flow<List<AttendanceSessionCount>> =
+        dao.observeAttendanceSessionCountsInRange(startIso, endIso)
 
     fun observeSetoranForDate(dateIso: String): Flow<List<SetoranEntryEntity>> =
         dao.observeSetoranForDate(dateIso)

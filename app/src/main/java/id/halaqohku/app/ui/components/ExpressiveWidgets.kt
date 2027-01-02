@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -68,10 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -84,10 +79,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import id.halaqohku.app.data.CalendarIndicatorMode
+import id.halaqohku.app.data.AttendanceCompletionMode
 import id.halaqohku.app.data.ThemeMode
 import id.halaqohku.app.data.db.AttendanceStatus
 import id.halaqohku.app.ui.theme.LocalSemanticPalette
+import id.halaqohku.app.ui.viewmodel.AttendanceDayStatus
 import id.halaqohku.app.ui.viewmodel.CalendarWindowData
 import id.halaqohku.app.ui.viewmodel.ExportRange
 import id.halaqohku.app.util.DateUtils
@@ -306,7 +302,6 @@ fun WeekStrip(
     selectedDateIso: String,
     jumpCurrentWeekTick: Int,
     calendarWindow: CalendarWindowData,
-    indicatorMode: CalendarIndicatorMode,
     onSelectDate: (String) -> Unit,
     onVisibleWeekChanged: (weekMondayIso: String) -> Unit,
     modifier: Modifier = Modifier,
@@ -344,8 +339,9 @@ fun WeekStrip(
         onVisibleWeekChanged(weekMonday)
     }
 
-    val spatialDp = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
+    val effectsDp = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.unit.Dp>()
     val effectsColor = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+    val cellShape = RoundedCornerShape(16.dp)
 
     HorizontalPager(
         state = pagerState,
@@ -364,72 +360,102 @@ fun WeekStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             weekDates.forEach { dayIso ->
                 val isSelected = dayIso == selectedDateIso
                 val isToday = dayIso == todayIso
+                val isFuture = dayIso > todayIso
                 val summary = calendarWindow.daySummary(dayIso)
                 val isHoliday = summary.isFullHoliday
 
-                val cornerRadius by animateDpAsState(
-                    targetValue = if (isSelected) 14.dp else 20.dp,
-                    animationSpec = spatialDp,
-                    label = "dayCorner"
-                )
                 val bg by animateColorAsState(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.primary
-                        isHoliday -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
-                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        isToday -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        else -> Color.Transparent
                     },
                     animationSpec = effectsColor,
                     label = "dayBg"
                 )
-                val fg by animateColorAsState(
+                val dayNumColor by animateColorAsState(
                     targetValue = when {
                         isSelected -> MaterialTheme.colorScheme.onPrimary
-                        isHoliday -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = if (isToday) 0.90f else 0.82f)
+                        isFuture -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                     animationSpec = effectsColor,
-                    label = "dayFg"
+                    label = "dayNumColor"
                 )
-                val activeDotColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.95f)
-                } else {
-                    MaterialTheme.colorScheme.primary
-                }
-                val emptyDotColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.55f)
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
-                }
-                val holidayDashColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f)
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                }
+                val dayNameColor by animateColorAsState(
+                    targetValue = when {
+                        isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f)
+                        isHoliday -> MaterialTheme.colorScheme.error.copy(alpha = 0.68f)
+                        isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.64f)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = effectsColor,
+                    label = "dayNameColor"
+                )
+                val setoranDotColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    animationSpec = effectsColor,
+                    label = "setoranDotColor"
+                )
+                val absenBarColor by animateColorAsState(
+                    targetValue = when (summary.attendanceStatus) {
+                        AttendanceDayStatus.COMPLETE -> if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.tertiary
+                        }
+                        AttendanceDayStatus.PARTIAL -> if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.62f)
+                        } else {
+                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.62f)
+                        }
+                        AttendanceDayStatus.NONE, AttendanceDayStatus.HOLIDAY -> Color.Transparent
+                    },
+                    animationSpec = effectsColor,
+                    label = "absenBarColor"
+                )
+                val absenBarWidth by animateDpAsState(
+                    targetValue = when (summary.attendanceStatus) {
+                        AttendanceDayStatus.COMPLETE -> 16.dp
+                        AttendanceDayStatus.PARTIAL -> 7.dp
+                        AttendanceDayStatus.NONE, AttendanceDayStatus.HOLIDAY -> 0.dp
+                    },
+                    animationSpec = effectsDp,
+                    label = "absenBarWidth"
+                )
 
                 val dayName = DateUtils.shortDayName(dayIso)
                 val dayNum = DateUtils.dayOfMonth(dayIso)
-                val statusLabel = when {
-                    isHoliday -> "libur"
-                    indicatorMode == CalendarIndicatorMode.DUA_TITIK -> {
-                        val setText = if (summary.hasSetoran) "terisi" else "kosong"
-                        val absText = if (summary.hasAttendance) "terisi" else "kosong"
-                        "setoran $setText, absen $absText"
+                val statusLabel = buildList {
+                    if (isHoliday) add("libur")
+                    when (summary.attendanceStatus) {
+                        AttendanceDayStatus.COMPLETE -> add("absen lengkap")
+                        AttendanceDayStatus.PARTIAL -> add("absen sebagian")
+                        AttendanceDayStatus.NONE -> if (!isFuture) add("belum absen")
+                        AttendanceDayStatus.HOLIDAY -> Unit
                     }
-                    summary.hasBoth -> "keduanya terisi"
-                    summary.hasOnlyOne -> "sebagian terisi"
-                    else -> "kosong"
-                }
+                    if (summary.hasSetoran) add("ada setoran")
+                }.joinToString(", ").ifEmpty { "kosong" }
 
-                val cellShape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
+                val todayBorderColor = if (isHoliday) {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
                 val borderModifier = if (isToday && !isSelected) {
                     Modifier.border(
                         width = 1.5.dp,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = todayBorderColor,
                         shape = cellShape
                     )
                 } else {
@@ -459,7 +485,7 @@ fun WeekStrip(
                             fontSize = 10.sp,
                             lineHeight = 12.sp
                         ),
-                        color = fg.copy(alpha = if (isSelected) 0.88f else 0.84f),
+                        color = dayNameColor,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -471,110 +497,46 @@ fun WeekStrip(
                             lineHeight = 17.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = fg,
+                        color = dayNumColor,
                         maxLines = 1,
                         softWrap = false
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier.height(10.dp),
-                        contentAlignment = Alignment.Center
+                    Spacer(modifier = Modifier.height(5.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.height(11.dp)
                     ) {
-                        when {
-                            isHoliday -> Icon(
-                                imageVector = Icons.Rounded.Remove,
-                                contentDescription = null,
-                                tint = holidayDashColor,
-                                modifier = Modifier.size(10.dp)
-                            )
-                            indicatorMode == CalendarIndicatorMode.DUA_TITIK -> {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CalendarStatusDot(
-                                        filled = summary.hasSetoran,
-                                        activeColor = activeDotColor,
-                                        emptyColor = emptyDotColor
-                                    )
-                                    CalendarStatusDot(
-                                        filled = summary.hasAttendance,
-                                        activeColor = activeDotColor,
-                                        emptyColor = emptyDotColor
-                                    )
-                                }
+                        Box(
+                            modifier = Modifier.height(4.5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (summary.hasSetoran) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.5.dp)
+                                        .background(setoranDotColor, CircleShape)
+                                )
                             }
-                            summary.hasBoth -> Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(activeDotColor, CircleShape)
-                            )
-                            summary.hasOnlyOne -> HalfFilledDot(
-                                color = activeDotColor,
-                                modifier = Modifier.size(6.dp)
-                            )
-                            else -> Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .border(1.dp, emptyDotColor, CircleShape)
-                            )
+                        }
+                        Box(
+                            modifier = Modifier.height(3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val clampedWidth = absenBarWidth.coerceAtLeast(0.dp)
+                            if (clampedWidth > 0.dp) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(clampedWidth)
+                                        .height(3.dp)
+                                        .background(absenBarColor, CircleShape)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun CalendarStatusDot(
-    filled: Boolean,
-    activeColor: Color,
-    emptyColor: Color
-) {
-    if (filled) {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .background(activeColor, CircleShape)
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .border(1.dp, emptyColor, CircleShape)
-        )
-    }
-}
-
-@Composable
-private fun HalfFilledDot(
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val strokePx = 1.dp.toPx()
-        val inset = strokePx / 2f
-        val diameter = size.minDimension - strokePx
-        val topLeft = Offset(inset, inset)
-        val arcSize = Size(diameter, diameter)
-        drawArc(
-            color = color,
-            startAngle = 90f,
-            sweepAngle = 180f,
-            useCenter = true,
-            topLeft = topLeft,
-            size = arcSize
-        )
-        drawArc(
-            color = color,
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx)
-        )
     }
 }
 
@@ -888,13 +850,13 @@ fun ThemeModeConnectedButtonGroup(
 }
 
 @Composable
-fun CalendarIndicatorModeConnectedButtonGroup(
-    selectedMode: CalendarIndicatorMode,
-    onSelectMode: (CalendarIndicatorMode) -> Unit,
+fun AttendanceCompletionModeConnectedButtonGroup(
+    selectedMode: AttendanceCompletionMode,
+    onSelectMode: (AttendanceCompletionMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     SegmentedConnectedButtonGroup(
-        options = CalendarIndicatorMode.entries,
+        options = AttendanceCompletionMode.entries,
         selectedOption = selectedMode,
         labelOf = { it.label },
         onSelect = onSelectMode,
