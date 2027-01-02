@@ -432,14 +432,17 @@ fun WeekStrip(
                     animationSpec = effectsColor,
                     label = "dayNameColor"
                 )
-                val setoranDotColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.tertiary
+                val showSetoranBar = summary.hasSetoran || (!isHoliday && !isFuture)
+                val setoranBarColor by animateColorAsState(
+                    targetValue = when {
+                        summary.hasSetoran && isSelected -> MaterialTheme.colorScheme.tertiaryContainer
+                        summary.hasSetoran -> MaterialTheme.colorScheme.tertiary
+                        isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f)
+                        isAbsenComplete -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f)
+                        else -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f)
                     },
                     animationSpec = effectsColor,
-                    label = "setoranDotColor"
+                    label = "setoranBarColor"
                 )
 
                 val dayName = DateUtils.shortDayName(dayIso)
@@ -452,7 +455,11 @@ fun WeekStrip(
                         AttendanceDayStatus.NONE -> if (!isFuture) add("belum absen")
                         AttendanceDayStatus.HOLIDAY -> Unit
                     }
-                    if (summary.hasSetoran) add("ada setoran")
+                    if (summary.hasSetoran) {
+                        add("ada setoran")
+                    } else if (!isHoliday && !isFuture) {
+                        add("belum setoran")
+                    }
                 }.joinToString(", ").ifEmpty { "kosong" }
 
                 val useDashedBorder = !isSelected && isAbsenPartial && !isHoliday
@@ -553,11 +560,12 @@ fun WeekStrip(
                         modifier = Modifier.height(6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (summary.hasSetoran) {
+                        if (showSetoranBar) {
                             Box(
                                 modifier = Modifier
-                                    .size(5.dp)
-                                    .background(setoranDotColor, CircleShape)
+                                    .width(14.dp)
+                                    .height(3.dp)
+                                    .background(setoranBarColor, CircleShape)
                             )
                         }
                     }

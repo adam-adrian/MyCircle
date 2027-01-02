@@ -356,8 +356,8 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = when (appSettings.attendanceCompletionMode) {
-                                    AttendanceCompletionMode.PER_SESI -> "Hijau penuh = semua sesi aktif terisi · putus-putus = sebagian · titik = setoran"
-                                    AttendanceCompletionMode.SEMUA_SANTRI -> "Hijau penuh = semua santri diabsen · putus-putus = sebagian · titik = setoran"
+                                    AttendanceCompletionMode.PER_SESI -> "Hijau penuh = semua sesi aktif terisi · putus-putus = sebagian · bar = setoran"
+                                    AttendanceCompletionMode.SEMUA_SANTRI -> "Hijau penuh = semua santri diabsen · putus-putus = sebagian · bar = setoran"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
